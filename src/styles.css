@@ -67,19 +67,19 @@
   }
 
   .fade-in {
-    animation: boc-fade-in 160ms ease-out both;
+    animation: smb2go-fade-in 160ms ease-out both;
   }
 
   .pop-in {
-    animation: boc-pop-in 160ms ease-out both;
+    animation: smb2go-pop-in 160ms ease-out both;
   }
 
   .slide-in {
-    animation: boc-slide-in 180ms ease-out both;
+    animation: smb2go-slide-in 180ms ease-out both;
   }
 }
 
-@keyframes boc-fade-in {
+@keyframes smb2go-fade-in {
   from {
     opacity: 0;
   }
@@ -88,7 +88,7 @@
   }
 }
 
-@keyframes boc-pop-in {
+@keyframes smb2go-pop-in {
   from {
     opacity: 0;
     transform: translateY(6px) scale(0.985);
@@ -99,7 +99,7 @@
   }
 }
 
-@keyframes boc-slide-in {
+@keyframes smb2go-slide-in {
   from {
     opacity: 0;
     transform: translateY(8px);

@@ -9,7 +9,7 @@ import { hashToken, randomId, randomToken } from "./crypto";
 import { getDb, nowIso, type UserRow } from "./db";
 import { isSecureRequest } from "./request";
 
-const SESSION_COOKIE = "boc_session";
+const SESSION_COOKIE = "smb2go_session";
 const SESSION_TTL_DAYS = 30;
 const SESSION_TTL_SECONDS = SESSION_TTL_DAYS * 24 * 60 * 60;
 

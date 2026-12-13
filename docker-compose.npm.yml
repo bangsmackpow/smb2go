@@ -1,0 +1,23 @@
+# Attach smb2go to the same Docker network as Nginx Proxy Manager.
+#
+#   SMB2GO_PROXY_NETWORK=nginx-proxy-manager_default \
+#     docker compose -f docker-compose.yml -f docker-compose.npm.yml up -d
+#
+# Then create a Proxy Host in NPM pointing at:
+#   Forward Hostname: smb2go
+#   Forward Port:     3000
+#   Scheme:           http
+#
+# Set SMB2GO_PROXY_NETWORK to the actual network name if yours differs
+# (`docker network ls`).
+
+services:
+  app:
+    networks:
+      - smb2go
+      - proxy
+
+networks:
+  proxy:
+    external: true
+    name: ${SMB2GO_PROXY_NETWORK:-nginx-proxy-manager_default}

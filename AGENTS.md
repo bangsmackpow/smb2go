@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Handoff notes for working on better owncloud.
+Handoff notes for working on smb2go.
 
 ## Product
 
@@ -27,7 +27,7 @@ npm test
 npm run typecheck
 ```
 
-Docker: `docker compose up -d --build`, optional `--profile quic` for Caddy TLS/HTTP3. Data lives in the `boc-data` volume (`BOC_DATA_DIR=/data`).
+Docker: `docker compose up -d --build` for local access, or merge `docker-compose.npm.yml` to attach the app to Nginx Proxy Manager's network. Optional `--profile quic` runs Caddy instead. Data lives in the `smb2go-data` volume (`SMB2GO_DATA_DIR=/data`). CI publishes `ghcr.io/bangsmackpow/smb2go` for amd64/arm64.
 
 ## Important files
 
@@ -49,7 +49,7 @@ Docker: `docker compose up -d --build`, optional `--profile quic` for Caddy TLS/
 - `/_app` `beforeLoad` calls `getAuthStateFn`, redirects to `/setup` on a fresh database, or `/login?redirect=...` without a session.
 - Server functions are the API for the UI. Mutating ones call `assertSameOrigin()`, `requireUser()`, and return `{ ok, data | error }` via `asActionResult`.
 - Raw download/upload routes check the session cookie directly; uploads stream the request body into the driver.
-- Share grants use a separate `boc_sg_<shareId>` cookie backed by a hashed row in `share_grants`.
+- Share grants use a separate `smb2go_sg_<shareId>` cookie backed by a hashed row in `share_grants`.
 
 ## Data model
 
@@ -60,10 +60,10 @@ Docker: `docker compose up -d --build`, optional `--profile quic` for Caddy TLS/
 - **Nitro dev + media requests:** the dev server treats `Sec-Fetch-Dest: image/audio/video` requests as static assets and returns 404 for dynamic routes. `useObjectUrl` fetches previews as blobs to work around this; PDFs use an iframe (document dest) and are fine. Production Nitro has no such issue.
 - **PDF previews are invisible in headless Chromium** because the PDF viewer is not installed. The file itself is valid; do not "fix" it by changing the iframe.
 - **SSR hydration:** never read `window` during render for URLs or dates. Share links render relative paths and are made absolute in event handlers.
-- **`BOC_SECRET` rotation** invalidates stored SMB credentials by design.
+- **`SMB2GO_SECRET` rotation** invalidates stored SMB credentials by design.
 - **SMB client:** `@marsaud/smb2` is callback-based, has no real timeouts, and is wrapped with `Promise.race` timeouts. Any failure evicts the client cache so the next request reconnects. Its `stat` does expose `size` even though the `.d.ts` omits it (cast in `smb.ts`).
 - **Path safety:** all paths cross `src/server/paths.ts`; local driver also does `realpath` checks to block symlink escapes.
-- **Docker runtime** must keep `node_modules` because `@marsaud/smb2` is externalized by Nitro.
+- **Docker runtime** does not copy `node_modules`: Nitro bundles the server, including `@marsaud/smb2`, into `.output`. Re-verify with `grep -rhoE 'from "[^./][^"]*"' .output/server` after adding dependencies; only Node built-ins should appear.
 
 ## Testing
 

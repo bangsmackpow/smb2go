@@ -7,7 +7,7 @@ export const Route = createFileRoute("/api/health")({
 			GET: async () => {
 				return Response.json({
 					ok: true,
-					service: "better-owncloud",
+					service: "smb2go",
 					version: APP_VERSION,
 				});
 			},

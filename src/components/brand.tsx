@@ -16,9 +16,9 @@ export function BrandMark({ className }: { className?: string }) {
 			viewBox="0 0 32 32"
 			className={cn("h-8 w-8", className)}
 			role="img"
-			aria-label="better owncloud"
+			aria-label="smb2go"
 		>
-			<title>better owncloud</title>
+			<title>smb2go</title>
 			<rect width="32" height="32" rx="9" fill="#0f766e" />
 			<path
 				d="M10.2 20.1h11.4a3.8 3.8 0 0 0 .5-7.6 6.2 6.2 0 0 0-11.7-1.3 3.9 3.9 0 0 0-.2 8.9Z"
@@ -42,12 +42,12 @@ export function Brand({
 			<BrandMark />
 			{compact ? null : (
 				<div className="leading-none">
-					<div className="flex items-baseline gap-1 text-[15px] font-semibold tracking-[-0.02em]">
-						<span className={light ? "text-teal-200/80" : "text-slate-400"}>
-							better
-						</span>
+					<div className="flex items-baseline text-[15px] font-semibold tracking-[-0.02em]">
 						<span className={light ? "text-white" : "text-slate-900"}>
-							owncloud
+							smb2
+						</span>
+						<span className={light ? "text-teal-200" : "text-teal-700"}>
+							go
 						</span>
 					</div>
 					<div
@@ -128,9 +128,9 @@ export function AuthLayout({
 						Your file server, without the VPN.
 					</h2>
 					<p className="mt-4 text-sm leading-relaxed text-slate-600">
-						Point better owncloud at the shares you already have. Your team gets
-						a calm, audited way in from anywhere — and nobody has to migrate a
-						single byte.
+						Point smb2go at the shares you already have. Your team gets a calm,
+						audited way in from anywhere — and nobody has to migrate a single
+						byte.
 					</p>
 
 					<div className="mt-8 rounded-2xl border border-teal-100 bg-white/80 p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] backdrop-blur-sm">

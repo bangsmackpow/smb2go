@@ -33,7 +33,7 @@ import {
 
 export const Route = createFileRoute("/_app/connections")({
 	loader: async () => listConnectionsFn(),
-	head: () => ({ meta: [{ title: "Connections · better owncloud" }] }),
+	head: () => ({ meta: [{ title: "Connections · smb2go" }] }),
 	component: ConnectionsPage,
 });
 

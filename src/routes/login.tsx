@@ -19,7 +19,7 @@ export const Route = createFileRoute("/login")({
 		if (state.user) throw redirect({ to: "/" });
 		return { transport: state.transport };
 	},
-	head: () => ({ meta: [{ title: "Sign in · better owncloud" }] }),
+	head: () => ({ meta: [{ title: "Sign in · smb2go" }] }),
 	component: LoginPage,
 });
 

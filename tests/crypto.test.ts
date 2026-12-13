@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-process.env.BOC_SECRET = "test-secret-that-is-long-enough";
-process.env.BOC_DATA_DIR = mkdtempSync(path.join(tmpdir(), "boc-crypto-"));
+process.env.SMB2GO_SECRET = "test-secret-that-is-long-enough";
+process.env.SMB2GO_DATA_DIR = mkdtempSync(path.join(tmpdir(), "smb2go-crypto-"));
 
 const {
 	decryptSecret,

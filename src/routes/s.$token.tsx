@@ -56,7 +56,7 @@ export const Route = createFileRoute("/s/$token")({
 			};
 		}
 	},
-	head: () => ({ meta: [{ title: "Shared with you · better owncloud" }] }),
+	head: () => ({ meta: [{ title: "Shared with you · smb2go" }] }),
 	component: PublicSharePage,
 });
 
@@ -194,7 +194,7 @@ function PublicSharePage() {
 								className: "mt-6",
 							})}
 						>
-							Go to better owncloud
+							Go to smb2go
 						</Link>
 					</Card>
 				) : view.share ? (
@@ -390,7 +390,7 @@ function PublicSharePage() {
 						<div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-slate-400">
 							<span className="inline-flex items-center gap-1.5">
 								<ShieldCheck className="h-3.5 w-3.5 text-teal-700" />
-								Shared securely through better owncloud
+								Shared securely through smb2go
 							</span>
 							<span className="inline-flex items-center gap-2">
 								{view.share.expiresAt ? (
@@ -415,7 +415,7 @@ function PublicSharePage() {
 			<footer className="border-t border-slate-200/70 py-4 text-center text-[11px] text-slate-400">
 				Powered by{" "}
 				<Link to="/" className="font-medium text-slate-500 hover:text-teal-700">
-					better owncloud
+					smb2go
 				</Link>
 			</footer>
 			<Toaster />

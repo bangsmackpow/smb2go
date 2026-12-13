@@ -1,5 +1,5 @@
 {
-  "projectName": "better_owncloud",
+  "projectName": "smb2go",
   "mode": "file-router",
   "bundler": "vite",
   "typescript": true,

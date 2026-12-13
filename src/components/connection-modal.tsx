@@ -325,7 +325,7 @@ export function ConnectionModal({
 									id="connection-username"
 									value={form.username}
 									onChange={(event) => update("username", event.target.value)}
-									placeholder="svc-owncloud"
+									placeholder="svc-smb2go"
 									required
 									autoComplete="off"
 									spellCheck={false}

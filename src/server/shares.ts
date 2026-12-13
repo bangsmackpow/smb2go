@@ -43,7 +43,7 @@ interface ShareJoinRow extends ShareRow {
 const GRANT_TTL_SECONDS = 12 * 60 * 60;
 
 function grantCookieName(shareId: string): string {
-	return `boc_sg_${shareId}`;
+	return `smb2go_sg_${shareId}`;
 }
 
 function shareState(

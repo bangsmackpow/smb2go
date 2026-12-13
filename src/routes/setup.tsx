@@ -16,7 +16,7 @@ export const Route = createFileRoute("/setup")({
 		if (!state.needsSetup) throw redirect({ to: state.user ? "/" : "/login" });
 		return { transport: state.transport };
 	},
-	head: () => ({ meta: [{ title: "Set up better owncloud" }] }),
+	head: () => ({ meta: [{ title: "Set up smb2go" }] }),
 	component: SetupPage,
 });
 

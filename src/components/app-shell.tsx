@@ -225,6 +225,6 @@ export function AppShell({
 
 export function usePageTitle(title: string) {
 	useEffect(() => {
-		document.title = `${title} · better owncloud`;
+		document.title = `${title} · smb2go`;
 	}, [title]);
 }

@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { LocalDriver } from "../src/server/storage/local";
 
 async function fixture() {
-	const root = await mkdtemp(path.join(tmpdir(), "boc-local-"));
+	const root = await mkdtemp(path.join(tmpdir(), "smb2go-local-"));
 	await mkdir(path.join(root, "Documents"));
 	await writeFile(path.join(root, "Documents", "readme.txt"), "hello world");
 	await writeFile(path.join(root, "notes.md"), "# Notes");
@@ -61,7 +61,7 @@ test("rejects path traversal and symlink escapes", async () => {
 	await assert.rejects(() => driver.read("../outside.txt"), /leave the shared folder/);
 	await assert.rejects(() => driver.list("Documents/../../"), /leave the shared folder/);
 
-	const outside = await mkdtemp(path.join(tmpdir(), "boc-outside-"));
+	const outside = await mkdtemp(path.join(tmpdir(), "smb2go-outside-"));
 	await writeFile(path.join(outside, "secret.txt"), "nope");
 	await symlink(outside, path.join(root, "escape"));
 	await assert.rejects(

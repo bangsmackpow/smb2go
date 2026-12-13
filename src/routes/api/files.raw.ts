@@ -64,7 +64,7 @@ export const Route = createFileRoute("/api/files/raw")({
 				if (!request.body)
 					return errorResponse("The upload body is empty.", 400);
 
-				const limitMb = Number(process.env.BOC_MAX_UPLOAD_MB ?? 4096);
+				const limitMb = Number(process.env.SMB2GO_MAX_UPLOAD_MB ?? 4096);
 				const length = Number(request.headers.get("content-length") ?? 0);
 				if (
 					Number.isFinite(length) &&

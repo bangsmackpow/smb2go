@@ -28,7 +28,7 @@ import { listSharesFn, revokeShareFn } from "#/server/shares.functions";
 
 export const Route = createFileRoute("/_app/shares")({
 	loader: async () => listSharesFn(),
-	head: () => ({ meta: [{ title: "Shared links · better owncloud" }] }),
+	head: () => ({ meta: [{ title: "Shared links · smb2go" }] }),
 	component: SharesPage,
 });
 

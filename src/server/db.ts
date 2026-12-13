@@ -79,8 +79,8 @@ export interface ActivityRow {
 }
 
 const globalForDb = globalThis as unknown as {
-	__bocDb?: DatabaseSync;
-	__bocDbDir?: string;
+	__smb2goDb?: DatabaseSync;
+	__smb2goDbDir?: string;
 };
 
 function schema(): string {
@@ -175,12 +175,12 @@ function schema(): string {
 
 export function getDb(): DatabaseSync {
 	const dataDir = getDataDir();
-	if (globalForDb.__bocDb && globalForDb.__bocDbDir === dataDir) {
-		return globalForDb.__bocDb;
+	if (globalForDb.__smb2goDb && globalForDb.__smb2goDbDir === dataDir) {
+		return globalForDb.__smb2goDb;
 	}
 
 	mkdirSync(dataDir, { recursive: true });
-	const db = new DatabaseSync(path.join(dataDir, "better_owncloud.db"));
+	const db = new DatabaseSync(path.join(dataDir, "smb2go.db"));
 	db.exec(schema());
 
 	const versionRow = db.prepare("PRAGMA user_version").get() as
@@ -194,8 +194,8 @@ export function getDb(): DatabaseSync {
 		seedDemoConnection(db, dataDir);
 	}
 
-	globalForDb.__bocDb = db;
-	globalForDb.__bocDbDir = dataDir;
+	globalForDb.__smb2goDb = db;
+	globalForDb.__smb2goDbDir = dataDir;
 	return db;
 }
 

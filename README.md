@@ -1,6 +1,6 @@
-# better owncloud
+# smb2go
 
-A self-hosted Docker gateway that gives your team an encrypted, browser-based front door to the SMB shares you already run. No migration, no sync client, no second copy of your data.
+A small, self-hosted Docker gateway that gives your team an encrypted, browser-based front door to the SMB shares you already run. No migration, no sync client, no second copy of your data.
 
 ![Overview dashboard](docs/screenshots/dashboard.png)
 
@@ -10,18 +10,12 @@ A self-hosted Docker gateway that gives your team an encrypted, browser-based fr
 - **Adds a calm web workspace.** Per-folder search, list and grid views, drag-and-drop uploads, image/PDF/text previews, and a mobile layout.
 - **Creates auditable public links.** Password protection, expiry dates, download limits, and one-click revocation. Links can point at a file or a whole folder.
 - **Keeps the network path private.** The gateway runs inside your network and speaks SMB to the file server. Remote users only reach the gateway.
-- **Ships with TLS and an HTTP/3-ready edge.** Run the app directly on your LAN, or add the bundled Caddy profile for automatic certificates and QUIC.
-- **Stays small.** One Node process, one SQLite database, one data volume.
+- **Sits behind the proxy you already run.** The default deployment is Nginx Proxy Manager. TLS and secure cookies come from the proxy; the container itself is unprivileged.
+- **Stays small.** One Node process, one SQLite database, one data volume, and an Alpine runtime image.
 
 | Files | Public link |
 | --- | --- |
 | ![File browser](docs/screenshots/files.png) | ![Shared link](docs/screenshots/shared-link.png) |
-
-## Why not literal “SMB over QUIC”?
-
-SMB over QUIC is a Windows Server feature: it wraps SMB 3.1.1 in QUIC and is terminated by Windows Server / Azure File Sync. Samba and the common Linux SMB clients do not terminate that protocol, so a Linux Docker container cannot be a literal SMB-over-QUIC server today.
-
-better owncloud delivers the outcome people actually want: **remote access to SMB storage over an encrypted, modern transport, without a VPN**. The browser talks HTTPS today; the included Caddy profile negotiates HTTP/3 (QUIC) automatically. The gateway talks ordinary SMB2/3 to your file server over your LAN. If you already run SMB over QUIC on Windows, the gateway can connect to it as a normal SMB endpoint.
 
 ## Quick start
 
@@ -34,7 +28,46 @@ docker compose up -d --build
 
 Open **http://localhost:3000**, create the administrator account, and you will land in the demo library. Add your SMB server under **Connections** when you are ready.
 
-The app binds to `127.0.0.1:3000` by default. Set `BOC_BIND=0.0.0.0` to expose it on the LAN, ideally only behind the TLS proxy.
+The app publishes on `127.0.0.1:3000` by default. That loopback mapping is for local setup; Nginx Proxy Manager should use the shared Docker network described below.
+
+### Deploy behind Nginx Proxy Manager
+
+1. Put NPM and smb2go on the same Docker network:
+
+   ```bash
+   # Find NPM's network name if it is not the default.
+   docker network ls
+
+   SMB2GO_PROXY_NETWORK=nginx-proxy-manager_default \
+     docker compose -f docker-compose.yml -f docker-compose.npm.yml up -d
+   ```
+
+2. In NPM, create a **Proxy Host**:
+
+   | Setting | Value |
+   | --- | --- |
+   | Domain Names | `files.example.com` |
+   | Scheme | `http` |
+   | Forward Hostname | `smb2go` |
+   | Forward Port | `3000` |
+   | Block Common Exploits | On |
+   | Websockets Support | Not required |
+
+3. On the **SSL** tab: request a certificate, enable **Force SSL**, and enable **HTTP/2**.
+4. Add this to the proxy host's **Advanced** tab so large SMB uploads stream through NPM:
+
+   ```nginx
+   client_max_body_size 0;
+   proxy_request_buffering off;
+   proxy_read_timeout 3600s;
+   proxy_send_timeout 3600s;
+   ```
+
+5. Set `SMB2GO_PUBLIC_URL=https://files.example.com` in `.env` and restart the app.
+
+NPM sets `X-Forwarded-Proto`, so smb2go issues secure cookies automatically. If your proxy does not, set `SMB2GO_SECURE_COOKIES=1`.
+
+> Nginx Proxy Manager terminates HTTPS and HTTP/2 today; it does not expose HTTP/3. The optional Caddy profile below is available when you want QUIC instead of NPM.
 
 ### Connect an SMB share
 
@@ -47,27 +80,31 @@ In **Connections → Add connection**:
 | Share | `team` | Share name, not a full UNC path |
 | Base path | `Projects/Design` | Optional subfolder to use as the connection root |
 | Domain | `OFFICE` | AD domain or workgroup; leave blank if not needed |
-| Username | `svc-owncloud` | Dedicated service account |
+| Username | `svc-smb2go` | Dedicated service account |
 | Password | `••••••••` | Encrypted before storage |
 
 Use **Test connection** before saving. The gateway needs outbound TCP 445 to the file server; the file server does not need to expose anything to the internet.
 
-## TLS and HTTP/3 (QUIC)
+## Container image
 
-The optional profile starts Caddy in front of the app:
+Published to GitHub Container Registry by the workflow in `.github/workflows/ci.yml`:
 
 ```bash
-# For a public hostname, point DNS at this machine first.
-BOC_DOMAIN=files.example.com docker compose --profile quic up -d --build
+docker pull ghcr.io/bangsmackpow/smb2go:latest
 ```
 
-- Ports **80/tcp**, **443/tcp**, and **443/udp** must be reachable.
-- Caddy obtains a public certificate for a real domain. For `localhost` it uses its local CA, so browsers show a warning until you trust that root certificate.
-- HTTP/3 is enabled on the TLS site automatically; browsers upgrade via the `Alt-Svc` header.
-- Set `BOC_QUIC_PROXY="Caddy HTTP/3 edge"` in `.env` so the UI reports the edge accurately. This variable is a label, not a switch.
-- Set `BOC_PUBLIC_URL=https://files.example.com` so generated links use the public address.
+Images are built for `linux/amd64` and `linux/arm64`. On the first publish, set the package visibility to **Public** in the package settings if unauthenticated pulls are required.
 
-Caddy config: [`deploy/Caddyfile`](deploy/Caddyfile).
+The workflow:
+
+- runs Biome, TypeScript, unit tests, and a production build before publishing;
+- uploads build provenance and an SBOM (`max` provenance, `syft` SBOM);
+- scans the pushed image with Trivy and uploads SARIF results to GitHub code scanning;
+- fails on fixable CRITICAL vulnerabilities;
+- lints the Dockerfile with Hadolint;
+- keeps dependencies current with Dependabot.
+
+The runtime image is Alpine, runs as the `node` user, contains no `node_modules`, and is built from Nitro's bundled output.
 
 ## Configuration
 
@@ -75,52 +112,65 @@ All settings are environment variables.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `BOC_DATA_DIR` | `/data` in Docker, `./data` locally | SQLite database, secret key, demo files |
-| `BOC_SECRET` | auto-generated | Master key material for encrypting SMB passwords. If omitted, `/data/secret.key` is generated |
-| `BOC_PUBLIC_URL` | unset | Absolute public base URL shown in the UI |
-| `BOC_DEMO` | `1` | Seed the local demo library on first boot |
-| `BOC_MAX_UPLOAD_MB` | `4096` | Per-request upload limit, enforced while streaming |
-| `BOC_SECURE_COOKIES` | `0` | Force `Secure` cookies even if TLS detection fails |
-| `BOC_BIND` | `127.0.0.1` | Host bind address for the published port |
-| `BOC_PORT` | `3000` | Host port for direct access |
-| `BOC_DOMAIN` | `localhost` | Caddy site address |
-| `BOC_QUIC_PROXY` | unset | Label displayed for the HTTP/3 edge |
+| `SMB2GO_DATA_DIR` | `/data` in Docker, `./data` locally | SQLite database, secret key, demo files |
+| `SMB2GO_SECRET` | auto-generated | Master key material for encrypting SMB passwords. If omitted, `/data/secret.key` is generated |
+| `SMB2GO_PUBLIC_URL` | unset | Absolute public base URL shown in the UI |
+| `SMB2GO_PROXY_NETWORK` | `nginx-proxy-manager_default` | NPM network name for `docker-compose.npm.yml` |
+| `SMB2GO_DEMO` | `1` | Seed the local demo library on first boot |
+| `SMB2GO_MAX_UPLOAD_MB` | `4096` | Per-request upload limit, enforced while streaming |
+| `SMB2GO_SECURE_COOKIES` | `0` | Force `Secure` cookies even if TLS detection fails |
+| `SMB2GO_BIND` | `127.0.0.1` | Host bind address for the published port |
+| `SMB2GO_PORT` | `3000` | Host port for direct access |
+| `SMB2GO_QUIC_PROXY` | unset | Label shown when an HTTP/3-capable edge is in front |
+| `SMB2GO_DOMAIN` | `localhost` | Optional Caddy profile site address |
 
-Changing `BOC_SECRET` after saving SMB connections makes the stored passwords unreadable. Re-enter them in **Connections** if that happens.
+Changing `SMB2GO_SECRET` after saving SMB connections makes the stored passwords unreadable. Re-enter them in **Connections** if that happens.
 
 ## Architecture
 
 ```text
-Browser ── HTTPS (TLS 1.2+) ──┐
-          HTTP/3 via Caddy ───┤
-                              ▼
-                     better owncloud
-                     Node + TanStack Start
-                     SQLite + encrypted secrets
-                              │
-                              │ SMB2/3, TCP 445, LAN only
-                              ▼
-                     Existing SMB file server
+Browser
+   │  HTTPS (TLS 1.2+ / HTTP/2)
+   ▼
+Nginx Proxy Manager  ── NPM ── Docker network ──►  smb2go
+                                                    Node + TanStack Start
+                                                    SQLite + encrypted secrets
+                                                          │
+                                                          │ SMB2/3, TCP 445, LAN only
+                                                          ▼
+                                                    SMB file server
 ```
 
 There is no third-party storage in the path. The gateway is the only component that holds SMB credentials.
 
+### Optional Caddy + HTTP/3 edge
+
+Instead of NPM:
+
+```bash
+SMB2GO_DOMAIN=files.example.com SMB2GO_QUIC_PROXY="Caddy HTTP/3 edge" \
+  docker compose --profile quic up -d --build
+```
+
+Caddy obtains a public certificate, enables HTTP/3 automatically, and upgrades browsers via `Alt-Svc`. Ports **80/tcp**, **443/tcp**, and **443/udp** must be reachable. Config: [`deploy/Caddyfile`](deploy/Caddyfile).
+
 ## Security model
 
+- **Container:** non-root user, read-only root filesystem, all Linux capabilities dropped, `no-new-privileges`, PID limit, and only `/data` writable.
 - **Accounts:** email + password, hashed with scrypt (N=16384, per-user salt). Sessions are 30-day random tokens stored as SHA-256 hashes; cookies are `HttpOnly`, `SameSite=Lax`, and `Secure` when TLS is detected.
-- **SMB credentials:** AES-256-GCM at rest. The key comes from `BOC_SECRET` or a generated `secret.key` on the data volume, and is only used while servicing a request.
+- **SMB credentials:** AES-256-GCM at rest. The key comes from `SMB2GO_SECRET` or a generated `secret.key` on the data volume, and is only used while servicing a request.
 - **Authorization:** every server function and raw route checks the session. Cross-origin mutations are rejected, and paths are normalized and confined to the connection root.
 - **Public links:** optional scrypt-hashed passwords, grants stored in SQLite, expiry and download limits enforced on every request, and immediate revocation.
-- **Previews:** inline responses are served with `X-Content-Type-Options: nosniff` and a restrictive CSP sandbox, so an uploaded HTML/SVG file cannot run script on the app origin.
-- **Transport:** the container itself speaks plain HTTP internally. Always put TLS in front before exposing it. The Caddy profile is the supported way to do that.
+- **Previews:** inline responses use `X-Content-Type-Options: nosniff` and a restrictive CSP sandbox, so an uploaded HTML/SVG file cannot run script on the app origin.
+- **Transport:** the container speaks plain HTTP internally. Always terminate TLS in front of it. Do not publish port 3000 beyond loopback unless the network path is trusted.
 
 ## Data and backups
 
-The named volume `boc-data` holds:
+The named volume `smb2go-data` holds:
 
 ```text
-/data/better_owncloud.db   users, connections, links, activity
-/data/secret.key           generated credential-encryption key (if BOC_SECRET unset)
+/data/smb2go.db            users, connections, links, activity
+/data/secret.key           generated credential-encryption key (if SMB2GO_SECRET unset)
 /data/demo/                optional demo library
 ```
 
@@ -133,9 +183,7 @@ npm install
 npm run dev
 ```
 
-Open the URL Vite prints (usually <http://localhost:3000>). Data goes to `./data` unless `BOC_DATA_DIR` is set. First launch redirects to `/setup`.
-
-Useful scripts:
+Open the URL Vite prints (usually <http://localhost:3000>). Data goes to `./data` unless `SMB2GO_DATA_DIR` is set. First launch redirects to `/setup`.
 
 ```bash
 npm run typecheck   # TypeScript
@@ -152,23 +200,23 @@ src/routes/            UI routes, server routes (/api/files/raw, /api/shares/...
 src/server/            auth, SQLite, SMB + local drivers, links, activity
 src/components/        app shell, browser, modals, UI primitives
 deploy/Caddyfile       optional TLS + HTTP/3 edge
+.github/workflows/     CI, tests, GHCR image build, Trivy, SBOM
 tests/                 unit and driver tests
 ```
 
 ## Current limits
 
 - SMB2/3 only; no SMB1, NFS, WebDAV, or desktop sync client.
-- The SMB client library does not negotiate SMB encryption; keep the gateway ↔ file-server hop on a trusted network or VLAN.
+- The JavaScript SMB client does not negotiate SMB encryption/signing; keep the gateway ↔ file-server hop on a trusted network or VLAN.
 - Uploads are streamed but not resumable. Folder downloads are one file at a time (no zip export).
 - Public links are read-only and every download counts toward the limit, including downloads from a shared folder.
 - One administrator role. More roles, per-connection permissions, and an exportable audit log are natural next steps.
-- The bundled SMB client is a pure-JavaScript implementation and should be treated as pragmatic, not a replacement for a hardened SMB stack.
+- Nginx Proxy Manager does not terminate HTTP/3; use the Caddy profile if QUIC is a hard requirement.
 
 ## Roadmap
 
-- Role-based access and per-connection grants
-- Resumable uploads and folder zip downloads
-- WebDAV bridge for existing desktop clients
-- Optional antivirus/DLP hook on upload
-- Native HTTP/3 listener in the app process, so the Caddy hop is optional
-- Audit export and retention controls
+1. **Prove the SMB path in CI** with a Samba fixture, including auth failures, large files, and reconnect behavior.
+2. **Replace the SMB client layer** with a maintained implementation (likely a Go `go-smb2` sidecar) and SMB signing/encryption options.
+3. **Hardening and operations** — structured logs, request IDs, health details, metrics, database migrations, and tested backup/restore.
+4. **Multi-user access** — roles, per-connection grants, invitation flow, and audit retention.
+5. **Workspace UX** — multi-select, folder zip downloads, resumable uploads, rendered Markdown, and keyboard navigation.

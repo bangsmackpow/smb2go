@@ -25,7 +25,7 @@ import {
 } from "#/server/auth.functions";
 
 export const Route = createFileRoute("/_app/settings")({
-	head: () => ({ meta: [{ title: "Settings · better owncloud" }] }),
+	head: () => ({ meta: [{ title: "Settings · smb2go" }] }),
 	component: SettingsPage,
 });
 
@@ -275,10 +275,10 @@ function SettingsPage() {
 						value={
 							transport.quicProxy
 								? transport.quicProxy
-								: "Ready — add the Caddy profile for HTTP/3 and automatic TLS"
+								: "Terminated by your reverse proxy. Nginx Proxy Manager provides HTTP/2 today."
 						}
 						tone={transport.quicProxy ? "success" : "teal"}
-						badge={transport.quicProxy ? "Active" : "Ready"}
+						badge={transport.quicProxy ? "Active" : "Proxy"}
 					/>
 					<SecurityRow
 						icon={<LockKeyhole className="h-4 w-4" />}
@@ -318,8 +318,8 @@ function SettingsPage() {
 							</h2>
 							<p className="mt-1 text-xs leading-relaxed text-slate-500">
 								{demoEnabled
-									? "Enabled. The local demo library is seeded on boot so you can explore the product. Set BOC_DEMO=0 to turn it off."
-									: "Disabled. Set BOC_DEMO=1 or remove the variable to seed the demo library again."}
+									? "Enabled. The local demo library is seeded on boot so you can explore the product. Set SMB2GO_DEMO=0 to turn it off."
+									: "Disabled. Set SMB2GO_DEMO=1 or remove the variable to seed the demo library again."}
 							</p>
 						</div>
 					</div>
@@ -335,7 +335,7 @@ function SettingsPage() {
 							<p className="mt-1 text-xs leading-relaxed text-slate-500">
 								Set{" "}
 								<code className="rounded bg-slate-100 px-1 py-0.5 text-[10px]">
-									BOC_SECRET
+									SMB2GO_SECRET
 								</code>{" "}
 								in your environment to control the credential-encryption key. If
 								it is unset, the gateway generates one at{" "}

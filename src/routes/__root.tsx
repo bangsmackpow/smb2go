@@ -16,7 +16,7 @@ export const Route = createRootRoute({
 			{ charSet: "utf-8" },
 			{ name: "viewport", content: "width=device-width, initial-scale=1" },
 			{ name: "theme-color", content: "#f6f7f9" },
-			{ title: "better owncloud — SMB storage, anywhere" },
+			{ title: "smb2go — SMB storage, anywhere" },
 			{
 				name: "description",
 				content:

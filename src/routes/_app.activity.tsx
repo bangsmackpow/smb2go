@@ -8,7 +8,7 @@ import { listActivityFn } from "#/server/connections.functions";
 
 export const Route = createFileRoute("/_app/activity")({
 	loader: async () => listActivityFn({ data: { limit: 200 } }),
-	head: () => ({ meta: [{ title: "Activity · better owncloud" }] }),
+	head: () => ({ meta: [{ title: "Activity · smb2go" }] }),
 	component: ActivityPage,
 });
 

@@ -25,7 +25,7 @@ const KEY_LENGTH = 64;
 let cachedMasterKey: Buffer | null = null;
 
 function deriveKey(secret: string): Buffer {
-	return scryptSync(secret.normalize("NFKC"), "better_owncloud.master.v1", 32, {
+	return scryptSync(secret.normalize("NFKC"), "smb2go.master.v1", 32, {
 		N: SCRYPT_N,
 		r: SCRYPT_R,
 		p: SCRYPT_P,
@@ -35,10 +35,10 @@ function deriveKey(secret: string): Buffer {
 
 function masterKey(): Buffer {
 	if (cachedMasterKey) return cachedMasterKey;
-	const fromEnv = process.env.BOC_SECRET?.trim();
+	const fromEnv = process.env.SMB2GO_SECRET?.trim();
 	if (fromEnv) {
 		if (fromEnv.length < 8) {
-			throw new Error("BOC_SECRET must be at least 8 characters long.");
+			throw new Error("SMB2GO_SECRET must be at least 8 characters long.");
 		}
 		cachedMasterKey = deriveKey(fromEnv);
 		return cachedMasterKey;
@@ -142,7 +142,7 @@ export function decryptSecret(payload: string): string {
 		]).toString("utf8");
 	} catch {
 		throw new Error(
-			"Stored credentials could not be decrypted. Check that BOC_SECRET has not changed.",
+			"Stored credentials could not be decrypted. Check that SMB2GO_SECRET has not changed.",
 		);
 	}
 }

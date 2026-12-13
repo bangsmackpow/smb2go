@@ -29,7 +29,7 @@ export function requestProtocol(): string {
 }
 
 export function isSecureRequest(): boolean {
-	if (process.env.BOC_SECURE_COOKIES === "1") return true;
+	if (process.env.SMB2GO_SECURE_COOKIES === "1") return true;
 	return requestProtocol() === "https";
 }
 

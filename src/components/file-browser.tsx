@@ -113,7 +113,7 @@ export function FileBrowser({
 
 	useEffect(() => {
 		try {
-			const stored = window.localStorage.getItem("boc:files:view");
+			const stored = window.localStorage.getItem("smb2go:files:view");
 			if (stored === "grid") setView("grid");
 		} catch {
 			// Ignore storage failures.
@@ -165,7 +165,7 @@ export function FileBrowser({
 	function changeView(next: ViewMode) {
 		setView(next);
 		try {
-			window.localStorage.setItem("boc:files:view", next);
+			window.localStorage.setItem("smb2go:files:view", next);
 		} catch {
 			// Ignore storage failures.
 		}

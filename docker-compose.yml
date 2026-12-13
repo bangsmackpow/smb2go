@@ -1,23 +1,34 @@
 services:
   app:
+    image: ghcr.io/bangsmackpow/smb2go:latest
     build: .
-    image: better-owncloud:latest
-    container_name: better-owncloud
+    container_name: smb2go
+    init: true
     restart: unless-stopped
     ports:
-      - "${BOC_BIND:-127.0.0.1}:${BOC_PORT:-3000}:3000"
+      # Loopback only by default. Nginx Proxy Manager should reach the
+      # container over a shared Docker network instead.
+      - "${SMB2GO_BIND:-127.0.0.1}:${SMB2GO_PORT:-3000}:3000"
     environment:
-      BOC_DATA_DIR: /data
-      BOC_DEMO: "${BOC_DEMO:-1}"
-      BOC_SECRET: "${BOC_SECRET:-}"
-      BOC_PUBLIC_URL: "${BOC_PUBLIC_URL:-}"
-      BOC_QUIC_PROXY: "${BOC_QUIC_PROXY:-}"
-      BOC_MAX_UPLOAD_MB: "${BOC_MAX_UPLOAD_MB:-4096}"
-      BOC_SECURE_COOKIES: "${BOC_SECURE_COOKIES:-0}"
+      SMB2GO_DATA_DIR: /data
+      SMB2GO_DEMO: "${SMB2GO_DEMO:-1}"
+      SMB2GO_SECRET: "${SMB2GO_SECRET:-}"
+      SMB2GO_PUBLIC_URL: "${SMB2GO_PUBLIC_URL:-}"
+      SMB2GO_QUIC_PROXY: "${SMB2GO_QUIC_PROXY:-}"
+      SMB2GO_MAX_UPLOAD_MB: "${SMB2GO_MAX_UPLOAD_MB:-4096}"
+      SMB2GO_SECURE_COOKIES: "${SMB2GO_SECURE_COOKIES:-0}"
     volumes:
-      - boc-data:/data
+      - smb2go-data:/data
       # Mount a host folder here if you also use the local driver:
-      # - /srv/owncloud-files:/shares/files
+      # - /srv/smb2go-files:/shares/files
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 256
     healthcheck:
       test:
         [
@@ -29,13 +40,13 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 20s
+      start_period: 15s
     networks:
-      - boc
+      - smb2go
 
-  # Optional TLS + HTTP/3 (QUIC) edge. Start it with:
+  # Optional built-in TLS + HTTP/3 edge. Nginx Proxy Manager is the supported
+  # default; this profile exists for deployments that want Caddy instead.
   #   docker compose --profile quic up -d --build
-  # Caddy gets a public certificate for BOC_DOMAIN, or a local one for localhost.
   caddy:
     image: caddy:2-alpine
     profiles: ["quic"]
@@ -45,7 +56,7 @@ services:
       - "443:443"
       - "443:443/udp"
     environment:
-      BOC_DOMAIN: "${BOC_DOMAIN:-localhost}"
+      SMB2GO_DOMAIN: "${SMB2GO_DOMAIN:-localhost}"
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
@@ -54,13 +65,14 @@ services:
       app:
         condition: service_healthy
     networks:
-      - boc
+      - smb2go
 
 volumes:
-  boc-data:
+  smb2go-data:
   caddy-data:
   caddy-config:
 
 networks:
-  boc:
+  smb2go:
+    name: smb2go
     driver: bridge

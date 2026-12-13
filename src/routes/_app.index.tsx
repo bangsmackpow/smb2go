@@ -32,7 +32,7 @@ import { getDashboardFn } from "#/server/connections.functions";
 
 export const Route = createFileRoute("/_app/")({
 	loader: async () => getDashboardFn(),
-	head: () => ({ meta: [{ title: "Overview · better owncloud" }] }),
+	head: () => ({ meta: [{ title: "Overview · smb2go" }] }),
 	component: DashboardPage,
 });
 
@@ -126,7 +126,9 @@ function DashboardPage() {
 					label="Remote transport"
 					value={data.transport.secure ? "TLS" : "HTTP"}
 					hint={
-						data.transport.quicProxy ? "HTTP/3 edge configured" : "HTTP/3 ready"
+						data.transport.quicProxy
+							? "HTTP/3 edge configured"
+							: "via your TLS proxy"
 					}
 					icon={<ShieldCheck className="h-4 w-4" />}
 				/>
@@ -291,10 +293,10 @@ function DashboardPage() {
 							value={
 								data.transport.quicProxy
 									? data.transport.quicProxy
-									: "Ready — enable the bundled Caddy profile"
+									: "Terminated by your reverse proxy"
 							}
 							tone={data.transport.quicProxy ? "success" : "teal"}
-							badge={data.transport.quicProxy ? "Active" : "Ready"}
+							badge={data.transport.quicProxy ? "Active" : "Proxy"}
 						/>
 						<TransportRow
 							icon={<Globe className="h-4 w-4" />}

@@ -55,7 +55,7 @@ export const Route = createFileRoute("/_app/files")({
 			};
 		}
 	},
-	head: () => ({ meta: [{ title: "Files · better owncloud" }] }),
+	head: () => ({ meta: [{ title: "Files · smb2go" }] }),
 	component: FilesPage,
 });
 
