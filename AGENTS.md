@@ -27,7 +27,7 @@ npm test
 npm run typecheck
 ```
 
-Docker: `docker compose up -d --build` for local access, or merge `docker-compose.npm.yml` to attach the app to Nginx Proxy Manager's network. Optional `--profile quic` runs Caddy instead. Data lives in the `smb2go-data` volume (`SMB2GO_DATA_DIR=/data`). CI publishes `ghcr.io/bangsmackpow/smb2go` for amd64/arm64.
+Docker: `docker compose up -d --build` for local access, or merge `docker-compose.npm.yml` to attach the app to Nginx Proxy Manager's network. Optional `--profile quic` runs Caddy instead. Data lives in the `smb2go-data` volume (`SMB2GO_DATA_DIR=/data`). CI publishes `ghcr.io/bangsmackpow/smb2go` for amd64/arm64 (about 60 MB compressed); the package is public.
 
 ## Important files
 
@@ -64,6 +64,9 @@ Docker: `docker compose up -d --build` for local access, or merge `docker-compos
 - **SMB client:** `@marsaud/smb2` is callback-based, has no real timeouts, and is wrapped with `Promise.race` timeouts. Any failure evicts the client cache so the next request reconnects. Its `stat` does expose `size` even though the `.d.ts` omits it (cast in `smb.ts`).
 - **Path safety:** all paths cross `src/server/paths.ts`; local driver also does `realpath` checks to block symlink escapes.
 - **Docker runtime** does not copy `node_modules`: Nitro bundles the server, including `@marsaud/smb2`, into `.output`. Re-verify with `grep -rhoE 'from "[^./][^"]*"' .output/server` after adding dependencies; only Node built-ins should appear.
+- **npm is removed from the runtime image** to shrink it and clear npm's bundled transitive CVEs. Do not add runtime steps that call npm/npx.
+- **CI action pins:** Trivy uses `v0.36.0` and cosign uses `v4.1.4` because those projects do not publish moving major tags. Run `actionlint` after workflow edits.
+- **NPM:** `docker-compose.npm.yml` joins `SMB2GO_PROXY_NETWORK` (default `nginx-proxy-manager_default`). NPM must forward the original Host and set `X-Forwarded-Proto`; large uploads need `proxy_request_buffering off` and no body-size cap.
 
 ## Testing
 
