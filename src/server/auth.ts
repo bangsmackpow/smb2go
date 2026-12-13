@@ -1,6 +1,6 @@
 import type { AuthState, CurrentUser } from "#/lib/types";
 import { logActivity } from "./activity";
-import { isDemoEnabled } from "./config";
+import { APP_VERSION, isDemoEnabled } from "./config";
 import {
 	hashPassword,
 	passwordNeedsUpgrade,
@@ -25,6 +25,7 @@ import {
 } from "./sessions";
 import { clearSetupToken, verifySetupToken } from "./setup-token";
 import { getTransportInfo } from "./transport";
+import { createLoginChallenge } from "./two-factor";
 
 const LOGIN_WINDOW_SECONDS = 15 * 60;
 let dummyHashPromise: Promise<string> | null = null;
@@ -127,6 +128,10 @@ export async function setupAdmin(input: {
 		role: "admin",
 		created_at: nowIso(),
 		last_login_at: nowIso(),
+		totp_secret_enc: null,
+		totp_enabled: 0,
+		totp_recovery_codes: null,
+		totp_last_step: null,
 	};
 
 	const db = getDb();
@@ -171,10 +176,14 @@ export async function setupAdmin(input: {
 	return toCurrentUser(user);
 }
 
+export type SignInResult =
+	| { status: "ok"; user: CurrentUser }
+	| { status: "totp"; challengeToken: string };
+
 export async function signIn(
 	emailInput: string,
 	password: string,
-): Promise<CurrentUser> {
+): Promise<SignInResult> {
 	const email = emailInput.trim().toLowerCase();
 	assertNotThrottled(email);
 	const user = getUserByEmail(email);
@@ -187,24 +196,32 @@ export async function signIn(
 		throw new Error("Email or password is incorrect.");
 	}
 	clearFailures(email);
-	const lastLogin = nowIso();
 	let passwordHash = user.password_hash;
 	if (passwordNeedsUpgrade(passwordHash)) {
 		passwordHash = await hashPassword(password);
+		getDb()
+			.prepare("UPDATE users SET password_hash = ? WHERE id = ?")
+			.run(passwordHash, user.id);
 	}
+
+	if (user.totp_enabled === 1) {
+		await ensureDemoContent().catch(() => undefined);
+		return {
+			status: "totp",
+			challengeToken: createLoginChallenge(user.id),
+		};
+	}
+
 	getDb()
-		.prepare(
-			"UPDATE users SET last_login_at = ?, password_hash = ? WHERE id = ?",
-		)
-		.run(lastLogin, passwordHash, user.id);
+		.prepare("UPDATE users SET last_login_at = ? WHERE id = ?")
+		.run(nowIso(), user.id);
 	createSession(user.id, { ip: clientIp() });
 	logActivity({ userId: user.id, action: "sign_in", detail: "Signed in" });
 	await ensureDemoContent().catch(() => undefined);
-	return toCurrentUser({
-		...user,
-		password_hash: passwordHash,
-		last_login_at: lastLogin,
-	});
+	return {
+		status: "ok",
+		user: toCurrentUser({ ...user, password_hash: passwordHash }),
+	};
 }
 
 export function signOut(): void {
@@ -290,6 +307,6 @@ export async function getAuthState(): Promise<AuthState> {
 		needsSetup: needsSetup(),
 		transport: getTransportInfo(),
 		demoEnabled: isDemoEnabled(),
-		version: "0.1.0",
+		version: APP_VERSION,
 	};
 }

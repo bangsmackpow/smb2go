@@ -34,6 +34,9 @@ Nginx Proxy Manager.
   (`SMB2GO_DEMO=0`).
 - Login and share-unlock attempts are rate limited in SQLite. Links with a
   download limit disable inline previews so every retrieval is counted.
+- Enable two-factor authentication in Settings. Recovery codes are shown once;
+  store them offline. The TOTP secret is encrypted with the same key as SMB
+  credentials.
 
 The container runs as a non-root user with a read-only root filesystem, all
 capabilities dropped, `no-new-privileges`, and only the data volume writable.

@@ -34,6 +34,8 @@ Docker: `docker compose up -d --build` for local access, or merge `docker-compos
 - `src/server/db.ts` — schema, WAL SQLite, migrations, demo connection seed
 - `src/server/setup-token.ts` — first-run token generation/logging/validation
 - `src/server/rate-limit.ts` — SQLite-backed login/share failure limits
+- `src/server/totp.ts` — RFC 6238 TOTP, base32, recovery-code generation
+- `src/server/two-factor.ts` — enrollment, challenges, recovery codes, login completion
 - `src/server.ts` — response security headers wrapper
 - `src/server/auth.ts`, `sessions.ts` — setup, login, scrypt, session cookies, rate limiting
 - `src/server/crypto.ts` — password hashing, AES-GCM, master key resolution
@@ -56,6 +58,8 @@ Docker: `docker compose up -d --build` for local access, or merge `docker-compos
 - New installs require the first-run token printed in the logs (or `SMB2GO_SETUP_TOKEN`). `logSetupTokenIfNeeded` runs from `getDb()` while the users table is empty.
 - Password hashing is async scrypt (N=65536) with a two-slot concurrency queue. Old hashes are upgraded at login.
 - Login and share-unlock failures are stored in `rate_limits`; proxy headers are only trusted when `SMB2GO_TRUST_PROXY=1`.
+- 2FA: TOTP secrets are AES-GCM encrypted in `users.totp_secret_enc`; recovery codes are SHA-256 hashes. Login challenges are hashed in `login_challenges`, expire after 5 minutes, and cap at five attempts. A password-only login returns `{status:"totp"}` and does not create a session.
+- When changing login code, remember `signIn` returns a discriminated union and the client must call `verifyTotpLoginFn` before a session exists.
 
 ## Data model
 
@@ -77,7 +81,7 @@ Docker: `docker compose up -d --build` for local access, or merge `docker-compos
 
 ## Testing
 
-`tests/` covers path normalization/traversal, crypto round-trips/tampering, the local driver (including symlink escape), and formatting. For UI smoke tests, Playwright is available in the environment at `/config/Desktop/dev/gurlpwr/node_modules/playwright`; the demo library provides images, PDFs, markdown, and CSV fixtures.
+`tests/` covers path normalization/traversal, crypto round-trips/tampering, the local driver (including symlink escape), TOTP RFC vectors, rate limits, setup tokens, and formatting. `tests/smb-integration.test.ts` is skipped unless `SMB2GO_TEST_SMB=1`; CI runs it against a real Samba server in the `samba` job. For UI smoke tests, Playwright is available at `/config/Desktop/dev/gurlpwr/node_modules/playwright`.
 
 ## Known gaps
 

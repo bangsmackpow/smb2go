@@ -10,6 +10,7 @@ A small, self-hosted Docker gateway that gives your team an encrypted, browser-b
 - **Adds a calm web workspace.** Per-folder search, list and grid views, drag-and-drop uploads, image/PDF/text previews, and a mobile layout.
 - **Creates auditable public links.** Password protection, expiry dates, download limits, and one-click revocation. Links can point at a file or a whole folder.
 - **Keeps the network path private.** The gateway runs inside your network and speaks SMB to the file server. Remote users only reach the gateway.
+- **Protects sign-in with 2FA.** TOTP authenticator codes, one-time recovery codes, and throttled challenge attempts.
 - **Sits behind the proxy you already run.** The default deployment is Nginx Proxy Manager. TLS and secure cookies come from the proxy; the container itself is unprivileged.
 - **Stays small.** One Node process, one SQLite database, one data volume, and an Alpine runtime image.
 
@@ -170,6 +171,7 @@ Caddy obtains a public certificate, enables HTTP/3 automatically, and upgrades b
 
 - **Container:** non-root user, read-only root filesystem, all Linux capabilities dropped, `no-new-privileges`, PID limit, and only `/data` writable.
 - **First-run setup:** a one-time token is generated and printed in the container logs. Without it, an exposed but uninitialized instance cannot be claimed by a stranger.
+- **Two-factor authentication:** optional TOTP (SHA-1, 6 digits, 30 seconds) with the secret encrypted at rest, replay protection, five-attempt login challenges, and ten hashed one-time recovery codes. Enabling or disabling it revokes other sessions.
 - **Accounts:** email + password, hashed with scrypt (N=65536, per-user salt, at most two concurrent derivations). Sessions are 30-day random tokens stored as SHA-256 hashes; they expire after 7 idle days, and cookies are `HttpOnly`, `SameSite=Lax`, and `Secure` when TLS is detected.
 - **Login throttling:** per-IP, per-IP/email, and global-per-email failure limits are stored in SQLite and survive restarts.
 - **SMB credentials:** AES-256-GCM at rest. The key comes from `SMB2GO_SECRET` or a generated `secret.key` on the data volume, and is only used while servicing a request.
@@ -227,12 +229,12 @@ tests/                 unit and driver tests
 - Uploads are streamed but not resumable. Folder downloads are one file at a time (no zip export).
 - Public links are read-only and every download counts toward the limit, including downloads from a shared folder.
 - One administrator role. More roles, per-connection permissions, and an exportable audit log are natural next steps.
+- 2FA recovery codes are shown once; regenerate them from Settings if they are lost.
 - Nginx Proxy Manager does not terminate HTTP/3; use the Caddy profile if QUIC is a hard requirement.
 
 ## Roadmap
 
-1. **Prove the SMB path in CI** with a Samba fixture, including auth failures, large files, and reconnect behavior.
-2. **Replace the SMB client layer** with a maintained implementation (likely a Go `go-smb2` sidecar) and SMB signing/encryption options.
-3. **Add 2FA and multi-user access** — TOTP, roles, per-connection grants, invitation flow, and audit retention.
-4. **Operations** — structured logs, request IDs, health details, metrics, and tested backup/restore.
-5. **Workspace UX** — multi-select, folder zip downloads, resumable uploads, rendered Markdown, and keyboard navigation.
+1. **Replace the SMB client layer** with a maintained implementation (likely a Go `go-smb2` sidecar) and SMB signing/encryption options.
+2. **Multi-user access** — roles, per-connection grants, invitation flow, and audit retention.
+3. **Operations** — structured logs, request IDs, health details, metrics, and tested backup/restore.
+4. **Workspace UX** — multi-select, folder zip downloads, resumable uploads, rendered Markdown, and keyboard navigation.

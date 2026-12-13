@@ -43,10 +43,64 @@ jobs:
       - name: Production build
         run: npm run build
 
+  samba:
+    name: SMB integration (Samba)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --fund=false
+
+      - name: Install Samba
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y samba smbclient
+
+      - name: Start Samba and run integration tests
+        env:
+          SMB2GO_TEST_SMB: "1"
+          SMB2GO_SMB_HOST: "127.0.0.1"
+          SMB2GO_SMB_PORT: "4455"
+          SMB2GO_SMB_SHARE: "smb2go"
+          SMB2GO_SMB_USER: "smb2go"
+          SMB2GO_SMB_PASSWORD: "smb2go-integration-password"
+          SMB2GO_SMB_DOMAIN: "WORKGROUP"
+        run: |
+          sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin smb2go || true
+          sudo mkdir -p /tmp/smb2go-samba-data /tmp/smb2go-samba-run /tmp/smb2go-samba-state /tmp/smb2go-samba-cache
+          sudo chown -R smb2go:smb2go /tmp/smb2go-samba-data
+          (echo "$SMB2GO_SMB_PASSWORD"; echo "$SMB2GO_SMB_PASSWORD") | sudo smbpasswd -s -a smb2go
+          sudo testparm -s tests/samba/smb.conf >/dev/null
+          sudo smbd -F --no-process-group -s "$PWD/tests/samba/smb.conf" > /tmp/smbd.log 2>&1 &
+          ready=""
+          for _ in {1..20}; do
+            if smbclient -p 4455 -U "smb2go%$SMB2GO_SMB_PASSWORD" //127.0.0.1/smb2go -c "ls" >/dev/null 2>&1; then
+              ready="1"
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ready" != "1" ]; then
+            echo "Samba did not become ready"
+            cat /tmp/smbd.log
+            exit 1
+          fi
+          npm run test:smb
+          sudo pkill smbd || true
+
   docker:
     name: Publish container
     if: github.event_name != 'pull_request'
-    needs: test
+    needs: [test, samba]
     runs-on: ubuntu-24.04
     permissions:
       contents: read

@@ -12,6 +12,10 @@ export interface UserRow {
 	role: "admin" | "member";
 	created_at: string;
 	last_login_at: string | null;
+	totp_secret_enc: string | null;
+	totp_enabled: number;
+	totp_recovery_codes: string | null;
+	totp_last_step: number | null;
 }
 
 export interface SessionRow {
@@ -98,7 +102,11 @@ function schema(): string {
       password_hash TEXT NOT NULL,
       role TEXT NOT NULL DEFAULT 'admin',
       created_at TEXT NOT NULL,
-      last_login_at TEXT
+      last_login_at TEXT,
+      totp_secret_enc TEXT,
+      totp_enabled INTEGER NOT NULL DEFAULT 0,
+      totp_recovery_codes TEXT,
+      totp_last_step INTEGER
     );
 
     CREATE TABLE IF NOT EXISTS sessions (
@@ -174,6 +182,16 @@ function schema(): string {
     CREATE INDEX IF NOT EXISTS activity_created_idx ON activity(created_at);
     CREATE INDEX IF NOT EXISTS activity_connection_idx ON activity(connection_id);
 
+    CREATE TABLE IF NOT EXISTS login_challenges (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS login_challenges_expiry_idx ON login_challenges(expires_at);
+
     CREATE TABLE IF NOT EXISTS rate_limits (
       key TEXT PRIMARY KEY,
       count INTEGER NOT NULL DEFAULT 0,
@@ -226,6 +244,22 @@ function migrate(db: DatabaseSync) {
 			"UPDATE sessions SET last_seen_at = created_at WHERE last_seen_at IS NULL",
 		);
 		db.exec("PRAGMA user_version = 2");
+	}
+
+	if (version < 3) {
+		const columns = db.prepare("PRAGMA table_info(users)").all() as {
+			name: string;
+		}[];
+		const addColumn = (name: string, definition: string) => {
+			if (!columns.some((column) => column.name === name)) {
+				db.exec(`ALTER TABLE users ADD COLUMN ${name} ${definition}`);
+			}
+		};
+		addColumn("totp_secret_enc", "TEXT");
+		addColumn("totp_enabled", "INTEGER NOT NULL DEFAULT 0");
+		addColumn("totp_recovery_codes", "TEXT");
+		addColumn("totp_last_step", "INTEGER");
+		db.exec("PRAGMA user_version = 3");
 	}
 }
 

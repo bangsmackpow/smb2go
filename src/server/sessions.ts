@@ -20,6 +20,7 @@ export function toCurrentUser(row: UserRow): CurrentUser {
 		email: row.email,
 		name: row.name,
 		role: row.role,
+		twoFactorEnabled: row.totp_enabled === 1,
 	};
 }
 
