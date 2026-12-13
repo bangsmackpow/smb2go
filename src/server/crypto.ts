@@ -4,6 +4,7 @@ import {
 	createHash,
 	randomBytes,
 	randomUUID,
+	scrypt,
 	scryptSync,
 	timingSafeEqual,
 } from "node:crypto";
@@ -17,10 +18,14 @@ import {
 import path from "node:path";
 import { getDataDir } from "./config";
 
-const SCRYPT_N = 16_384;
+const SCRYPT_N = 65_536;
 const SCRYPT_R = 8;
 const SCRYPT_P = 1;
 const KEY_LENGTH = 64;
+const SCRYPT_MAXMEM = 256 * 1024 * 1024;
+const HASH_CONCURRENCY = 2;
+let activeHashes = 0;
+const hashWaiters: (() => void)[] = [];
 
 let cachedMasterKey: Buffer | null = null;
 
@@ -65,14 +70,46 @@ function masterKey(): Buffer {
 	return cachedMasterKey;
 }
 
-export function hashPassword(password: string): string {
-	const salt = randomBytes(16);
-	const derived = scryptSync(password.normalize("NFKC"), salt, KEY_LENGTH, {
-		N: SCRYPT_N,
-		r: SCRYPT_R,
-		p: SCRYPT_P,
-		maxmem: 128 * 1024 * 1024,
+function deriveAsync(
+	password: string,
+	salt: Buffer,
+	keyLength: number,
+	n: number,
+	r: number,
+	p: number,
+): Promise<Buffer> {
+	return new Promise((resolve, reject) => {
+		scrypt(
+			password.normalize("NFKC"),
+			salt,
+			keyLength,
+			{ N: n, r, p, maxmem: SCRYPT_MAXMEM },
+			(error, derived) => {
+				if (error) reject(error);
+				else resolve(derived);
+			},
+		);
 	});
+}
+
+async function withHashSlot<T>(operation: () => Promise<T>): Promise<T> {
+	if (activeHashes >= HASH_CONCURRENCY) {
+		await new Promise<void>((resolve) => hashWaiters.push(resolve));
+	}
+	activeHashes += 1;
+	try {
+		return await operation();
+	} finally {
+		activeHashes -= 1;
+		hashWaiters.shift()?.();
+	}
+}
+
+export async function hashPassword(password: string): Promise<string> {
+	const salt = randomBytes(16);
+	const derived = await withHashSlot(() =>
+		deriveAsync(password, salt, KEY_LENGTH, SCRYPT_N, SCRYPT_R, SCRYPT_P),
+	);
 	return [
 		"scrypt",
 		SCRYPT_N,
@@ -83,22 +120,28 @@ export function hashPassword(password: string): string {
 	].join("$");
 }
 
-export function verifyPassword(password: string, stored: string): boolean {
+export function passwordNeedsUpgrade(stored: string): boolean {
+	const [scheme, n] = stored.split("$");
+	return scheme !== "scrypt" || Number(n) < SCRYPT_N;
+}
+
+export async function verifyPassword(
+	password: string,
+	stored: string,
+): Promise<boolean> {
 	try {
-		const [scheme, n, r, p, saltB64, hashB64] = stored.split("$");
+		const [scheme, nRaw, rRaw, pRaw, saltB64, hashB64] = stored.split("$");
 		if (scheme !== "scrypt" || !saltB64 || !hashB64) return false;
+		const n = Number(nRaw);
+		const r = Number(rRaw);
+		const p = Number(pRaw);
+		if (!Number.isInteger(n) || n < 1_024 || n > 1_048_576) return false;
+		if (!Number.isInteger(r) || r < 1 || r > 32) return false;
+		if (!Number.isInteger(p) || p < 1 || p > 16) return false;
 		const salt = Buffer.from(saltB64, "base64url");
 		const expected = Buffer.from(hashB64, "base64url");
-		const derived = scryptSync(
-			password.normalize("NFKC"),
-			salt,
-			expected.length,
-			{
-				N: Number(n),
-				r: Number(r),
-				p: Number(p),
-				maxmem: 128 * 1024 * 1024,
-			},
+		const derived = await withHashSlot(() =>
+			deriveAsync(password, salt, expected.length, n, r, p),
 		);
 		return (
 			derived.length === expected.length && timingSafeEqual(derived, expected)

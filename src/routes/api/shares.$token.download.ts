@@ -33,6 +33,12 @@ export const Route = createFileRoute("/api/shares/$token/download")({
 							400,
 						);
 					}
+					if (inline && target.share.max_downloads !== null) {
+						return errorResponse(
+							"Previews are disabled for links with a download limit. Download the file instead.",
+							403,
+						);
+					}
 
 					const connection = getConnectionRow(target.share.connection_id);
 					const file = await driverFor(connection).read(target.absolutePath);

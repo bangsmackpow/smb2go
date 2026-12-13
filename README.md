@@ -26,7 +26,13 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
-Open **http://localhost:3000**, create the administrator account, and you will land in the demo library. Add your SMB server under **Connections** when you are ready.
+The first start prints a one-time setup token. Read it with:
+
+```bash
+docker compose logs app | grep "setup token"
+```
+
+Open **http://localhost:3000**, paste the token on the setup page, create the administrator account, and you will land in the demo library. Add your SMB server under **Connections** when you are ready. The token file is deleted once setup completes; you can also set `SMB2GO_SETUP_TOKEN` yourself for automated installs.
 
 The app publishes on `127.0.0.1:3000` by default. That loopback mapping is for local setup; Nginx Proxy Manager should use the shared Docker network described below.
 
@@ -54,7 +60,8 @@ The app publishes on `127.0.0.1:3000` by default. That loopback mapping is for l
    | Websockets Support | Not required |
 
 3. On the **SSL** tab: request a certificate, enable **Force SSL**, and enable **HTTP/2**.
-4. Add this to the proxy host's **Advanced** tab so large SMB uploads stream through NPM:
+4. Complete the first-run setup using the token in `docker compose logs app` before exposing the proxy host.
+5. Add this to the proxy host's **Advanced** tab so large SMB uploads stream through NPM:
 
    ```nginx
    client_max_body_size 0;
@@ -63,7 +70,7 @@ The app publishes on `127.0.0.1:3000` by default. That loopback mapping is for l
    proxy_send_timeout 3600s;
    ```
 
-5. Set `SMB2GO_PUBLIC_URL=https://files.example.com` in `.env` and restart the app.
+6. Set `SMB2GO_PUBLIC_URL=https://files.example.com` in `.env` and restart the app.
 
 NPM sets `X-Forwarded-Proto`, so smb2go issues secure cookies automatically. If your proxy does not, set `SMB2GO_SECURE_COOKIES=1`.
 
@@ -118,6 +125,9 @@ All settings are environment variables.
 | `SMB2GO_PROXY_NETWORK` | `nginx-proxy-manager_default` | NPM network name for `docker-compose.npm.yml` |
 | `SMB2GO_DEMO` | `1` | Seed the local demo library on first boot |
 | `SMB2GO_MAX_UPLOAD_MB` | `4096` | Per-request upload limit, enforced while streaming |
+| `SMB2GO_SETUP_TOKEN` | generated | Fixed first-run token instead of the value printed in the logs |
+| `SMB2GO_TRUST_PROXY` | `0` | Trust `X-Forwarded-*` headers. Required behind NPM; only enable when the app is reachable solely through the proxy |
+| `SMB2GO_SESSION_IDLE_DAYS` | `7` | Invalidate sessions after this many idle days; `0` disables idle expiry |
 | `SMB2GO_SECURE_COOKIES` | `0` | Force `Secure` cookies even if TLS detection fails |
 | `SMB2GO_BIND` | `127.0.0.1` | Host bind address for the published port |
 | `SMB2GO_PORT` | `3000` | Host port for direct access |
@@ -148,7 +158,9 @@ There is no third-party storage in the path. The gateway is the only component t
 Instead of NPM:
 
 ```bash
-SMB2GO_DOMAIN=files.example.com SMB2GO_QUIC_PROXY="Caddy HTTP/3 edge" \
+SMB2GO_TRUST_PROXY=1 \
+SMB2GO_DOMAIN=files.example.com \
+SMB2GO_QUIC_PROXY="Caddy HTTP/3 edge" \
   docker compose --profile quic up -d --build
 ```
 
@@ -157,10 +169,14 @@ Caddy obtains a public certificate, enables HTTP/3 automatically, and upgrades b
 ## Security model
 
 - **Container:** non-root user, read-only root filesystem, all Linux capabilities dropped, `no-new-privileges`, PID limit, and only `/data` writable.
-- **Accounts:** email + password, hashed with scrypt (N=16384, per-user salt). Sessions are 30-day random tokens stored as SHA-256 hashes; cookies are `HttpOnly`, `SameSite=Lax`, and `Secure` when TLS is detected.
+- **First-run setup:** a one-time token is generated and printed in the container logs. Without it, an exposed but uninitialized instance cannot be claimed by a stranger.
+- **Accounts:** email + password, hashed with scrypt (N=65536, per-user salt, at most two concurrent derivations). Sessions are 30-day random tokens stored as SHA-256 hashes; they expire after 7 idle days, and cookies are `HttpOnly`, `SameSite=Lax`, and `Secure` when TLS is detected.
+- **Login throttling:** per-IP, per-IP/email, and global-per-email failure limits are stored in SQLite and survive restarts.
 - **SMB credentials:** AES-256-GCM at rest. The key comes from `SMB2GO_SECRET` or a generated `secret.key` on the data volume, and is only used while servicing a request.
 - **Authorization:** every server function and raw route checks the session. Cross-origin mutations are rejected, and paths are normalized and confined to the connection root.
-- **Public links:** optional scrypt-hashed passwords, grants stored in SQLite, expiry and download limits enforced on every request, and immediate revocation.
+- **Public links:** optional scrypt-hashed passwords (minimum 10 characters), per-IP and per-link unlock throttling, grants stored in SQLite, expiry and download limits enforced on every request, and immediate revocation. Previews are disabled on links with a download limit, so every retrieval is counted.
+- **Proxy trust:** `X-Forwarded-*` is ignored unless `SMB2GO_TRUST_PROXY=1`; `docker-compose.npm.yml` enables it because NPM is the only ingress.
+- **Headers:** HSTS (when TLS is detected), `X-Frame-Options: SAMEORIGIN`, `nosniff`, a restrictive referrer policy, and a no-index policy are added centrally.
 - **Previews:** inline responses use `X-Content-Type-Options: nosniff` and a restrictive CSP sandbox, so an uploaded HTML/SVG file cannot run script on the app origin.
 - **Transport:** the container speaks plain HTTP internally. Always terminate TLS in front of it. Do not publish port 3000 beyond loopback unless the network path is trusted.
 
@@ -217,6 +233,6 @@ tests/                 unit and driver tests
 
 1. **Prove the SMB path in CI** with a Samba fixture, including auth failures, large files, and reconnect behavior.
 2. **Replace the SMB client layer** with a maintained implementation (likely a Go `go-smb2` sidecar) and SMB signing/encryption options.
-3. **Hardening and operations** — structured logs, request IDs, health details, metrics, database migrations, and tested backup/restore.
-4. **Multi-user access** — roles, per-connection grants, invitation flow, and audit retention.
+3. **Add 2FA and multi-user access** — TOTP, roles, per-connection grants, invitation flow, and audit retention.
+4. **Operations** — structured logs, request IDs, health details, metrics, and tested backup/restore.
 5. **Workspace UX** — multi-select, folder zip downloads, resumable uploads, rendered Markdown, and keyboard navigation.

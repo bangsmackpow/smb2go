@@ -1,9 +1,20 @@
 import type { AuthState, CurrentUser } from "#/lib/types";
 import { logActivity } from "./activity";
 import { isDemoEnabled } from "./config";
-import { hashPassword, randomId, verifyPassword } from "./crypto";
+import {
+	hashPassword,
+	passwordNeedsUpgrade,
+	randomId,
+	verifyPassword,
+} from "./crypto";
 import { getDb, nowIso, type UserRow } from "./db";
 import { ensureDemoContent } from "./demo";
+import {
+	clearRateLimit,
+	describeRetry,
+	inspectRateLimit,
+	registerRateLimitFailure,
+} from "./rate-limit";
 import { clientIp } from "./request";
 import {
 	createSession,
@@ -12,45 +23,56 @@ import {
 	getSessionUser,
 	toCurrentUser,
 } from "./sessions";
+import { clearSetupToken, verifySetupToken } from "./setup-token";
 import { getTransportInfo } from "./transport";
 
-const loginAttempts = new Map<string, { count: number; resetAt: number }>();
+const LOGIN_WINDOW_SECONDS = 15 * 60;
+let dummyHashPromise: Promise<string> | null = null;
 
-function rateLimitKey(email: string): string {
-	return `${clientIp() ?? "local"}|${email.toLowerCase()}`;
+function dummyHash(): Promise<string> {
+	if (!dummyHashPromise) {
+		dummyHashPromise = hashPassword(randomId());
+	}
+	return dummyHashPromise;
+}
+
+function loginKeys(email: string) {
+	const ip = clientIp() ?? "unknown";
+	return {
+		pair: `login:pair:${ip}:${email.toLowerCase()}`,
+		ip: `login:ip:${ip}`,
+		email: `login:email:${email.toLowerCase()}`,
+	};
 }
 
 function assertNotThrottled(email: string) {
-	const key = rateLimitKey(email);
-	const entry = loginAttempts.get(key);
-	if (!entry) return;
-	if (Date.now() > entry.resetAt) {
-		loginAttempts.delete(key);
-		return;
-	}
-	if (entry.count >= 8) {
-		const minutes = Math.max(
-			1,
-			Math.ceil((entry.resetAt - Date.now()) / 60_000),
-		);
-		throw new Error(
-			`Too many sign-in attempts. Try again in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`,
-		);
+	const keys = loginKeys(email);
+	const checks: [string, number][] = [
+		[keys.pair, 8],
+		[keys.ip, 30],
+		[keys.email, 40],
+	];
+	for (const [key, limit] of checks) {
+		const state = inspectRateLimit(key, limit);
+		if (!state.allowed) {
+			throw new Error(
+				`Too many sign-in attempts. Try again in ${describeRetry(state.retryAfterSeconds)}.`,
+			);
+		}
 	}
 }
 
 function recordFailure(email: string) {
-	const key = rateLimitKey(email);
-	const entry = loginAttempts.get(key);
-	if (!entry || Date.now() > entry.resetAt) {
-		loginAttempts.set(key, { count: 1, resetAt: Date.now() + 10 * 60_000 });
-		return;
+	const keys = loginKeys(email);
+	for (const key of [keys.pair, keys.ip, keys.email]) {
+		registerRateLimitFailure(key, LOGIN_WINDOW_SECONDS);
 	}
-	entry.count += 1;
 }
 
 function clearFailures(email: string) {
-	loginAttempts.delete(rateLimitKey(email));
+	const keys = loginKeys(email);
+	clearRateLimit(keys.pair);
+	clearRateLimit(keys.email);
 }
 
 export function countUsers(): number {
@@ -82,32 +104,44 @@ export async function setupAdmin(input: {
 	email: string;
 	password: string;
 	name: string;
+	setupToken: string;
 }): Promise<CurrentUser> {
 	if (!needsSetup()) {
 		throw new Error("Setup has already been completed. Sign in instead.");
 	}
+	verifySetupToken(input.setupToken);
+
 	const email = input.email.trim().toLowerCase();
 	const name = input.name.trim() || email.split("@")[0];
 	const password = input.password;
-	if (password.length < 8) {
-		throw new Error("Use a password with at least 8 characters.");
+	if (password.length < 12) {
+		throw new Error("Use a password with at least 12 characters.");
 	}
+	const passwordHash = await hashPassword(password);
 
 	const user: UserRow = {
 		id: randomId(),
 		email,
 		name,
-		password_hash: hashPassword(password),
+		password_hash: passwordHash,
 		role: "admin",
 		created_at: nowIso(),
 		last_login_at: nowIso(),
 	};
-	getDb()
-		.prepare(
+
+	const db = getDb();
+	db.exec("BEGIN IMMEDIATE");
+	try {
+		const count = db.prepare("SELECT COUNT(*) AS count FROM users").get() as
+			| { count: number }
+			| undefined;
+		if (Number(count?.count ?? 0) > 0) {
+			throw new Error("Setup has already been completed. Sign in instead.");
+		}
+		db.prepare(
 			`INSERT INTO users (id, email, name, password_hash, role, created_at, last_login_at)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		)
-		.run(
+		).run(
 			user.id,
 			user.email,
 			user.name,
@@ -116,7 +150,17 @@ export async function setupAdmin(input: {
 			user.created_at,
 			user.last_login_at,
 		);
+		db.exec("COMMIT");
+	} catch (error) {
+		try {
+			db.exec("ROLLBACK");
+		} catch {
+			// The transaction may already be closed.
+		}
+		throw error;
+	}
 
+	clearSetupToken();
 	createSession(user.id, { ip: clientIp() });
 	logActivity({
 		userId: user.id,
@@ -134,19 +178,33 @@ export async function signIn(
 	const email = emailInput.trim().toLowerCase();
 	assertNotThrottled(email);
 	const user = getUserByEmail(email);
-	if (!user || !verifyPassword(password, user.password_hash)) {
+	const passwordValid = await verifyPassword(
+		password,
+		user?.password_hash ?? (await dummyHash()),
+	);
+	if (!user || !passwordValid) {
 		recordFailure(email);
 		throw new Error("Email or password is incorrect.");
 	}
 	clearFailures(email);
 	const lastLogin = nowIso();
+	let passwordHash = user.password_hash;
+	if (passwordNeedsUpgrade(passwordHash)) {
+		passwordHash = await hashPassword(password);
+	}
 	getDb()
-		.prepare("UPDATE users SET last_login_at = ? WHERE id = ?")
-		.run(lastLogin, user.id);
+		.prepare(
+			"UPDATE users SET last_login_at = ?, password_hash = ? WHERE id = ?",
+		)
+		.run(lastLogin, passwordHash, user.id);
 	createSession(user.id, { ip: clientIp() });
 	logActivity({ userId: user.id, action: "sign_in", detail: "Signed in" });
 	await ensureDemoContent().catch(() => undefined);
-	return toCurrentUser({ ...user, last_login_at: lastLogin });
+	return toCurrentUser({
+		...user,
+		password_hash: passwordHash,
+		last_login_at: lastLogin,
+	});
 }
 
 export function signOut(): void {
@@ -186,25 +244,26 @@ export function updateAccount(
 	return toCurrentUser({ ...existing, email, name });
 }
 
-export function changePassword(
+export async function changePassword(
 	userId: string,
 	currentPassword: string,
 	newPassword: string,
-): number {
+): Promise<number> {
 	const user = getUserById(userId);
 	if (!user) throw new Error("Account not found.");
-	if (!verifyPassword(currentPassword, user.password_hash)) {
+	if (!(await verifyPassword(currentPassword, user.password_hash))) {
 		throw new Error("Your current password is incorrect.");
 	}
-	if (newPassword.length < 8) {
-		throw new Error("Use a password with at least 8 characters.");
+	if (newPassword.length < 12) {
+		throw new Error("Use a password with at least 12 characters.");
 	}
 	if (newPassword === currentPassword) {
 		throw new Error("Choose a password different from the current one.");
 	}
+	const newHash = await hashPassword(newPassword);
 	getDb()
 		.prepare("UPDATE users SET password_hash = ? WHERE id = ?")
-		.run(hashPassword(newPassword), userId);
+		.run(newHash, userId);
 	const revoked = deleteOtherSessions(userId);
 	logActivity({
 		userId,

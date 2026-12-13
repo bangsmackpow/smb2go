@@ -1,4 +1,5 @@
-import { getRequest } from "@tanstack/react-start/server";
+import { getRequest, getRequestIP } from "@tanstack/react-start/server";
+import { trustProxy } from "./config";
 
 export function currentRequest(): Request | null {
 	try {
@@ -9,18 +10,33 @@ export function currentRequest(): Request | null {
 }
 
 export function clientIp(): string | null {
-	const request = currentRequest();
-	if (!request) return null;
-	const forwarded = request.headers.get("x-forwarded-for");
-	if (forwarded) return forwarded.split(",")[0]?.trim() || null;
-	return request.headers.get("x-real-ip");
+	try {
+		if (trustProxy()) {
+			const forwarded = currentRequest()?.headers.get("x-forwarded-for");
+			if (forwarded) {
+				const parts = forwarded
+					.split(",")
+					.map((part) => part.trim())
+					.filter(Boolean);
+				// With a single trusted proxy, the right-most entry is the one
+				// appended by the proxy; earlier values are client-controlled.
+				const nearest = parts.at(-1);
+				if (nearest) return nearest;
+			}
+		}
+		return getRequestIP({ xForwardedFor: false })?.trim() || null;
+	} catch {
+		return null;
+	}
 }
 
 export function requestProtocol(): string {
 	const request = currentRequest();
 	if (!request) return "http";
-	const forwarded = request.headers.get("x-forwarded-proto");
-	if (forwarded) return forwarded.split(",")[0]?.trim() || "http";
+	if (trustProxy()) {
+		const forwarded = request.headers.get("x-forwarded-proto");
+		if (forwarded) return forwarded.split(",")[0]?.trim() || "http";
+	}
 	try {
 		return new URL(request.url).protocol.replace(":", "") || "http";
 	} catch {
@@ -36,7 +52,11 @@ export function isSecureRequest(): boolean {
 export function requestHost(): string | null {
 	const request = currentRequest();
 	if (!request) return null;
-	return request.headers.get("x-forwarded-host") || request.headers.get("host");
+	if (trustProxy()) {
+		const forwarded = request.headers.get("x-forwarded-host");
+		if (forwarded) return forwarded.split(",")[0]?.trim() || null;
+	}
+	return request.headers.get("host");
 }
 
 /**
@@ -49,8 +69,7 @@ export function assertSameOrigin(): void {
 	if (request.method === "GET" || request.method === "HEAD") return;
 	const origin = request.headers.get("origin");
 	if (!origin) return;
-	const host =
-		request.headers.get("x-forwarded-host") || request.headers.get("host");
+	const host = requestHost();
 	if (!host) return;
 	try {
 		if (new URL(origin).host !== host) {

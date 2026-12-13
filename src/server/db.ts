@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { getDataDir, isDemoEnabled } from "./config";
+import { logSetupTokenIfNeeded } from "./setup-token";
 
 export interface UserRow {
 	id: string;
@@ -19,6 +20,7 @@ export interface SessionRow {
 	token_hash: string;
 	created_at: string;
 	expires_at: string;
+	last_seen_at: string | null;
 	ip: string | null;
 	user_agent: string | null;
 }
@@ -105,6 +107,7 @@ function schema(): string {
       token_hash TEXT NOT NULL UNIQUE,
       created_at TEXT NOT NULL,
       expires_at TEXT NOT NULL,
+      last_seen_at TEXT,
       ip TEXT,
       user_agent TEXT
     );
@@ -170,6 +173,13 @@ function schema(): string {
     );
     CREATE INDEX IF NOT EXISTS activity_created_idx ON activity(created_at);
     CREATE INDEX IF NOT EXISTS activity_connection_idx ON activity(connection_id);
+
+    CREATE TABLE IF NOT EXISTS rate_limits (
+      key TEXT PRIMARY KEY,
+      count INTEGER NOT NULL DEFAULT 0,
+      reset_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS rate_limits_reset_idx ON rate_limits(reset_at);
   `;
 }
 
@@ -183,20 +193,40 @@ export function getDb(): DatabaseSync {
 	const db = new DatabaseSync(path.join(dataDir, "smb2go.db"));
 	db.exec(schema());
 
-	const versionRow = db.prepare("PRAGMA user_version").get() as
-		| { user_version?: number }
-		| undefined;
-	if (Number(versionRow?.user_version ?? 0) < 1) {
-		db.exec("PRAGMA user_version = 1");
-	}
+	migrate(db);
 
 	if (isDemoEnabled()) {
 		seedDemoConnection(db, dataDir);
 	}
 
+	const userCountRow = db
+		.prepare("SELECT COUNT(*) AS count FROM users")
+		.get() as { count: number } | undefined;
+	logSetupTokenIfNeeded(Number(userCountRow?.count ?? 0) > 0);
+
 	globalForDb.__smb2goDb = db;
 	globalForDb.__smb2goDbDir = dataDir;
 	return db;
+}
+
+function migrate(db: DatabaseSync) {
+	const versionRow = db.prepare("PRAGMA user_version").get() as
+		| { user_version?: number }
+		| undefined;
+	const version = Number(versionRow?.user_version ?? 0);
+
+	if (version < 2) {
+		const columns = db.prepare("PRAGMA table_info(sessions)").all() as {
+			name: string;
+		}[];
+		if (!columns.some((column) => column.name === "last_seen_at")) {
+			db.exec("ALTER TABLE sessions ADD COLUMN last_seen_at TEXT");
+		}
+		db.exec(
+			"UPDATE sessions SET last_seen_at = created_at WHERE last_seen_at IS NULL",
+		);
+		db.exec("PRAGMA user_version = 2");
+	}
 }
 
 function seedDemoConnection(db: DatabaseSync, dataDir: string) {

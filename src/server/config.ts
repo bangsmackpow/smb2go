@@ -1,6 +1,6 @@
 import path from "node:path";
 
-export const APP_VERSION = "0.1.0";
+export const APP_VERSION = "0.2.0";
 
 let cachedDataDir: string | null = null;
 
@@ -27,4 +27,15 @@ export function getQuicProxy(): string | null {
 
 export function isProduction(): boolean {
 	return process.env.NODE_ENV === "production";
+}
+
+export function trustProxy(): boolean {
+	const value = process.env.SMB2GO_TRUST_PROXY?.trim().toLowerCase();
+	return value === "1" || value === "true" || value === "yes";
+}
+
+export function sessionIdleDays(): number {
+	const raw = Number(process.env.SMB2GO_SESSION_IDLE_DAYS ?? 7);
+	if (!Number.isFinite(raw) || raw < 0) return 7;
+	return raw;
 }

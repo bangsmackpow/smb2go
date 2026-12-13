@@ -1,5 +1,5 @@
 import type { TransportInfo } from "#/lib/types";
-import { getPublicUrl, getQuicProxy } from "./config";
+import { getPublicUrl, getQuicProxy, trustProxy } from "./config";
 import {
 	currentRequest,
 	isSecureRequest,
@@ -31,5 +31,6 @@ export function getTransportInfo(): TransportInfo {
 		quicProxy: getQuicProxy(),
 		publicUrl: getPublicUrl(),
 		host: requestHost(),
+		trustProxy: trustProxy(),
 	};
 }

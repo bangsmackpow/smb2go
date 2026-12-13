@@ -53,6 +53,7 @@ export const Route = createFileRoute("/s/$token")({
 				path: "",
 				entries: [],
 				breadcrumbs: [],
+				retryAfterSeconds: 0,
 			};
 		}
 	},
@@ -107,7 +108,15 @@ function PublicSharePage() {
 				data: { token, path: search.path ?? "", password },
 			});
 			if (result.locked) {
-				setPasswordError("That password is not correct.");
+				const minutes = Math.max(
+					1,
+					Math.ceil((result.retryAfterSeconds ?? 0) / 60),
+				);
+				setPasswordError(
+					(result.retryAfterSeconds ?? 0) > 0
+						? `Too many attempts. Try again in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`
+						: "That password is not correct.",
+				);
 				return;
 			}
 			setPassword("");
@@ -122,6 +131,9 @@ function PublicSharePage() {
 	function goToPath(path: string) {
 		navigate({ search: { path: path || undefined } });
 	}
+
+	const unlockThrottled = view.retryAfterSeconds > 0;
+	const limitedLink = view.share?.maxDownloads != null;
 
 	return (
 		<div className="flex min-h-screen flex-col bg-canvas">
@@ -148,6 +160,12 @@ function PublicSharePage() {
 							Enter the password provided by the person who shared “
 							{view.share?.name ?? "this item"}”.
 						</p>
+						{unlockThrottled ? (
+							<div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-800">
+								Too many attempts. Try again in{" "}
+								{Math.max(1, Math.ceil(view.retryAfterSeconds / 60))} minutes.
+							</div>
+						) : null}
 						<form onSubmit={unlock} className="mt-6 space-y-4">
 							<Field
 								label="Password"
@@ -170,6 +188,7 @@ function PublicSharePage() {
 								variant="primary"
 								className="w-full"
 								loading={unlocking}
+								disabled={unlockThrottled}
 							>
 								Unlock link
 							</Button>
@@ -328,12 +347,15 @@ function PublicSharePage() {
 																			href={shareDownloadUrl(
 																				token,
 																				relativePath,
-																				{
-																					inline: true,
-																				},
+																				{ inline: !limitedLink },
 																			)}
-																			target="_blank"
-																			rel="noreferrer"
+																			target={
+																				limitedLink ? undefined : "_blank"
+																			}
+																			rel={
+																				limitedLink ? undefined : "noreferrer"
+																			}
+																			download={limitedLink ? true : undefined}
 																			className="flex items-center gap-2.5"
 																		>
 																			<FileGlyph
@@ -406,6 +428,11 @@ function PublicSharePage() {
 										? ` of ${view.share.maxDownloads}`
 										: ""}
 								</span>
+								{limitedLink ? (
+									<span className="text-amber-700">
+										Previews are disabled on limited links.
+									</span>
+								) : null}
 							</span>
 						</div>
 					</div>
@@ -431,14 +458,18 @@ function FileShareBody({
 	token: string;
 }) {
 	const share = view.share;
+	const limited = share?.maxDownloads != null;
 	const kind = share ? previewKindOf(share.name) : "none";
 	const url = shareDownloadUrl(token, "", { inline: true });
 	const imageTooLarge =
 		kind === "image" && (share?.size ?? 0) > 25 * 1024 * 1024;
-	const image = useObjectUrl(url, kind === "image" && !imageTooLarge);
+	const image = useObjectUrl(
+		url,
+		kind === "image" && !imageTooLarge && !limited,
+	);
 	const media = useObjectUrl(
 		url,
-		import.meta.env.DEV && (kind === "audio" || kind === "video"),
+		import.meta.env.DEV && !limited && (kind === "audio" || kind === "video"),
 	);
 	const [text, setText] = useState<string | null>(null);
 	const [textError, setTextError] = useState(false);
@@ -446,7 +477,7 @@ function FileShareBody({
 		kind === "text" && share?.size !== null && (share?.size ?? 0) > 1_000_000;
 
 	useEffect(() => {
-		if (kind !== "text" || tooLarge || !share) return;
+		if (kind !== "text" || tooLarge || !share || limited) return;
 		const controller = new AbortController();
 		setText(null);
 		setTextError(false);
@@ -462,9 +493,26 @@ function FileShareBody({
 				setTextError(true);
 			});
 		return () => controller.abort();
-	}, [kind, tooLarge, share, url]);
+	}, [kind, tooLarge, share, url, limited]);
 
 	if (!share) return null;
+
+	if (limited) {
+		return (
+			<div className="flex flex-col items-center justify-center px-6 py-14 text-center">
+				<div className="rounded-2xl bg-slate-50 p-4 text-slate-400 ring-1 ring-slate-100">
+					<FileGlyph name={share.name} type="file" className="h-7 w-7" />
+				</div>
+				<p className="mt-3 text-sm font-medium text-slate-800">
+					Previews are off for this link
+				</p>
+				<p className="mt-1 max-w-sm text-xs leading-relaxed text-slate-500">
+					This link has a download limit. Download the file to view it — each
+					download counts toward the limit.
+				</p>
+			</div>
+		);
+	}
 
 	if (kind === "image") {
 		if (imageTooLarge) {

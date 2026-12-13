@@ -22,6 +22,7 @@ export const Route = createFileRoute("/setup")({
 
 function SetupPage() {
 	const router = useRouter();
+	const [setupToken, setSetupToken] = useState("");
 	const [name, setName] = useState("");
 	const [email, setEmail] = useState("");
 	const [password, setPassword] = useState("");
@@ -39,7 +40,7 @@ function SetupPage() {
 		setLoading(true);
 		try {
 			const result = await setupFn({
-				data: { name, email, password, confirm },
+				data: { setupToken, name, email, password, confirm },
 			});
 			if (!result.ok) {
 				setError(result.error);
@@ -76,6 +77,21 @@ function SetupPage() {
 						</div>
 					) : null}
 
+					<Field
+						label="Setup token"
+						htmlFor="setup-token"
+						hint="Printed in the container logs on first start. Run: docker compose logs app"
+					>
+						<Input
+							id="setup-token"
+							autoComplete="off"
+							placeholder="Paste the first-run token"
+							value={setupToken}
+							onChange={(event) => setSetupToken(event.target.value)}
+							required
+						/>
+					</Field>
+
 					<Field label="Name" htmlFor="name">
 						<Input
 							id="name"
@@ -105,11 +121,11 @@ function SetupPage() {
 								id="password"
 								type="password"
 								autoComplete="new-password"
-								placeholder="At least 8 characters"
+								placeholder="At least 12 characters"
 								value={password}
 								onChange={(event) => setPassword(event.target.value)}
 								required
-								minLength={8}
+								minLength={12}
 							/>
 						</Field>
 						<Field label="Confirm" htmlFor="confirm">
@@ -121,7 +137,7 @@ function SetupPage() {
 								value={confirm}
 								onChange={(event) => setConfirm(event.target.value)}
 								required
-								minLength={8}
+								minLength={12}
 							/>
 						</Field>
 					</div>

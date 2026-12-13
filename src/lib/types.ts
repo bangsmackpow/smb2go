@@ -20,6 +20,7 @@ export interface TransportInfo {
 	quicProxy: string | null;
 	publicUrl: string | null;
 	host: string | null;
+	trustProxy: boolean;
 }
 
 export interface AuthState {
@@ -161,6 +162,7 @@ export interface PublicShareView {
 	path: string;
 	entries: FileEntry[];
 	breadcrumbs: { name: string; path: string }[];
+	retryAfterSeconds: number;
 }
 
 export interface ConnectionTestResult {

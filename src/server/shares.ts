@@ -30,7 +30,12 @@ import {
 	normalizePath,
 	pathSegments,
 } from "./paths";
-import { isSecureRequest } from "./request";
+import {
+	clearRateLimit,
+	inspectRateLimit,
+	registerRateLimitFailure,
+} from "./rate-limit";
+import { clientIp, isSecureRequest } from "./request";
 import { driverFor, toStorageError } from "./storage";
 
 interface ShareJoinRow extends ShareRow {
@@ -143,8 +148,8 @@ export async function createShare(
 	}
 
 	const password = input.password?.trim();
-	if (password && password.length < 4) {
-		throw new Error("Use a share password with at least 4 characters.");
+	if (password && password.length < 10) {
+		throw new Error("Use a share password with at least 10 characters.");
 	}
 
 	const db = getDb();
@@ -172,7 +177,7 @@ export async function createShare(
 		name,
 		stat.type,
 		userId,
-		password ? hashPassword(password) : null,
+		password ? await hashPassword(password) : null,
 		expiresAt,
 		maxDownloads,
 		nowIso(),
@@ -243,12 +248,56 @@ function createGrant(shareId: string): void {
 	});
 }
 
+const SHARE_UNLOCK_WINDOW_SECONDS = 15 * 60;
+
+function shareUnlockKeys(shareId: string) {
+	const ip = clientIp() ?? "unknown";
+	return {
+		ip: `share:${shareId}:ip:${ip}`,
+		global: `share:${shareId}:global`,
+	};
+}
+
+function shareThrottleSeconds(shareId: string): number {
+	const keys = shareUnlockKeys(shareId);
+	let retry = 0;
+	for (const [key, limit] of [
+		[keys.ip, 8],
+		[keys.global, 40],
+	] as const) {
+		const state = inspectRateLimit(key, limit);
+		if (!state.allowed) retry = Math.max(retry, state.retryAfterSeconds);
+	}
+	return retry;
+}
+
+function recordShareFailure(shareId: string) {
+	const keys = shareUnlockKeys(shareId);
+	registerRateLimitFailure(keys.ip, SHARE_UNLOCK_WINDOW_SECONDS);
+	registerRateLimitFailure(keys.global, SHARE_UNLOCK_WINDOW_SECONDS);
+}
+
+function clearShareFailures(shareId: string) {
+	const keys = shareUnlockKeys(shareId);
+	clearRateLimit(keys.ip);
+	clearRateLimit(keys.global);
+}
+
 function emptyView(
 	error: PublicShareView["error"],
 	locked = false,
 	share: PublicShareInfo | null = null,
+	retryAfterSeconds = 0,
 ): PublicShareView {
-	return { locked, error, share, path: "", entries: [], breadcrumbs: [] };
+	return {
+		locked,
+		error,
+		share,
+		path: "",
+		entries: [],
+		breadcrumbs: [],
+		retryAfterSeconds,
+	};
 }
 
 function shareInfo(
@@ -290,12 +339,23 @@ export async function getPublicShare(
 		if (!password) {
 			return emptyView(null, true, shareInfo(row, null, null));
 		}
-		if (!row.password_hash || !verifyPassword(password, row.password_hash)) {
-			return {
-				...emptyView(null, true, shareInfo(row, null, null)),
-				error: null,
-			};
+		const retryAfterSeconds = shareThrottleSeconds(row.id);
+		if (retryAfterSeconds > 0) {
+			return emptyView(
+				null,
+				true,
+				shareInfo(row, null, null),
+				retryAfterSeconds,
+			);
 		}
+		if (
+			!row.password_hash ||
+			!(await verifyPassword(password, row.password_hash))
+		) {
+			recordShareFailure(row.id);
+			return emptyView(null, true, shareInfo(row, null, null));
+		}
+		clearShareFailures(row.id);
 		createGrant(row.id);
 	}
 
@@ -313,6 +373,7 @@ export async function getPublicShare(
 				path: "",
 				entries: [],
 				breadcrumbs: [],
+				retryAfterSeconds: 0,
 			};
 		}
 
@@ -345,6 +406,7 @@ export async function getPublicShare(
 			path: relative,
 			entries,
 			breadcrumbs: buildBreadcrumbs(row.path, relative),
+			retryAfterSeconds: 0,
 		};
 	} catch (error) {
 		const mapped = toStorageError(error);
@@ -356,6 +418,7 @@ export async function getPublicShare(
 			path: relative,
 			entries: [],
 			breadcrumbs: buildBreadcrumbs(row.path, relative),
+			retryAfterSeconds: 0,
 		};
 	}
 }

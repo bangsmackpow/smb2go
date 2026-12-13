@@ -19,7 +19,7 @@ const email = z
 	.min(3)
 	.max(200)
 	.email("Enter a valid email address.");
-const password = z.string().min(8, "Use at least 8 characters.").max(200);
+const password = z.string().min(12, "Use at least 12 characters.").max(200);
 
 export const getAuthStateFn = createServerFn({ method: "GET" }).handler(
 	async () => {
@@ -31,6 +31,10 @@ export const setupFn = createServerFn({ method: "POST" })
 	.validator(
 		z
 			.object({
+				setupToken: z
+					.string()
+					.min(1, "Enter the first-run setup token.")
+					.max(200),
 				name: z.string().trim().min(1, "Enter your name.").max(80),
 				email,
 				password,
@@ -45,6 +49,7 @@ export const setupFn = createServerFn({ method: "POST" })
 		assertSameOrigin();
 		return asActionResult(() =>
 			setupAdmin({
+				setupToken: data.setupToken,
 				name: data.name,
 				email: data.email,
 				password: data.password,

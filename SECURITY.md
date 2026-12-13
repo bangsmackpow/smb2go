@@ -26,8 +26,14 @@ Nginx Proxy Manager.
   intend to expose.
 - Keep the gateway ↔ SMB file-server hop on a trusted VLAN. The SMB client does
   not negotiate SMB encryption/signing.
+- Complete first-run setup before exposing the instance. The setup token is
+  printed in the logs; set `SMB2GO_SETUP_TOKEN` for automated installs.
+- Set `SMB2GO_TRUST_PROXY=1` only when the app is reachable exclusively through
+  Nginx Proxy Manager. Never trust forwarded headers on a directly exposed port.
 - Reset the demo data and the built-in demo connection for production use
   (`SMB2GO_DEMO=0`).
+- Login and share-unlock attempts are rate limited in SQLite. Links with a
+  download limit disable inline previews so every retrieval is counted.
 
 The container runs as a non-root user with a read-only root filesystem, all
 capabilities dropped, `no-new-privileges`, and only the data volume writable.

@@ -4,6 +4,7 @@ import {
 	KeyRound,
 	Laptop,
 	LockKeyhole,
+	Network,
 	ShieldCheck,
 	Sparkles,
 	Zap,
@@ -188,7 +189,7 @@ function SettingsPage() {
 									autoComplete="new-password"
 									value={next}
 									onChange={(event) => setNext(event.target.value)}
-									minLength={8}
+									minLength={12}
 									required
 								/>
 							</Field>
@@ -199,7 +200,7 @@ function SettingsPage() {
 									autoComplete="new-password"
 									value={confirm}
 									onChange={(event) => setConfirm(event.target.value)}
-									minLength={8}
+									minLength={12}
 									required
 								/>
 							</Field>
@@ -279,6 +280,17 @@ function SettingsPage() {
 						}
 						tone={transport.quicProxy ? "success" : "teal"}
 						badge={transport.quicProxy ? "Active" : "Proxy"}
+					/>
+					<SecurityRow
+						icon={<Network className="h-4 w-4" />}
+						label="Proxy headers"
+						value={
+							transport.trustProxy
+								? "Trusted from the reverse proxy"
+								: "Ignored — set SMB2GO_TRUST_PROXY=1 behind a proxy"
+						}
+						tone={transport.trustProxy ? "success" : "warning"}
+						badge={transport.trustProxy ? "Trusted" : "Direct"}
 					/>
 					<SecurityRow
 						icon={<LockKeyhole className="h-4 w-4" />}

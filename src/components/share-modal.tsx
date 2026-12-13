@@ -255,7 +255,7 @@ export function ShareModal({
 							label="Password"
 							htmlFor="share-password"
 							optional
-							hint="At least 4 characters. Viewers must enter it once."
+							hint="At least 10 characters. Viewers must enter it once."
 						>
 							<Input
 								id="share-password"
@@ -284,7 +284,7 @@ export function ShareModal({
 						label="Download limit"
 						htmlFor="share-limit"
 						optional
-						hint="Leave blank for unlimited downloads."
+						hint="Leave blank for unlimited downloads. Previews are disabled when a limit is set."
 					>
 						<Input
 							id="share-limit"

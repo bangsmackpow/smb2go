@@ -12,16 +12,30 @@ const {
 	encryptSecret,
 	hashPassword,
 	hashToken,
+	passwordNeedsUpgrade,
 	randomToken,
 	verifyPassword,
 } = await import("../src/server/crypto");
 
-test("passwords hash and verify with scrypt", () => {
-	const stored = hashPassword("correct horse battery staple");
+test("passwords hash and verify with scrypt", async () => {
+	const stored = await hashPassword("correct horse battery staple");
 	assert.match(stored, /^scrypt\$/);
-	assert.equal(verifyPassword("correct horse battery staple", stored), true);
-	assert.equal(verifyPassword("wrong password", stored), false);
-	assert.notEqual(hashPassword("same password"), hashPassword("same password"));
+	assert.equal(await verifyPassword("correct horse battery staple", stored), true);
+	assert.equal(await verifyPassword("wrong password", stored), false);
+	assert.notEqual(
+		await hashPassword("same password"),
+		await hashPassword("same password"),
+	);
+});
+
+test("older scrypt parameters are flagged for rehashing", async () => {
+	const current = await hashPassword("password-value");
+	assert.equal(passwordNeedsUpgrade(current), false);
+	assert.equal(
+		passwordNeedsUpgrade("scrypt$16384$8$1$c2FsdA$aGFzaA"),
+		true,
+	);
+	assert.equal(passwordNeedsUpgrade("not-a-hash"), true);
 });
 
 test("secrets round-trip through AES-256-GCM", () => {

@@ -31,7 +31,10 @@ Docker: `docker compose up -d --build` for local access, or merge `docker-compos
 
 ## Important files
 
-- `src/server/db.ts` — schema, WAL SQLite, demo connection seed
+- `src/server/db.ts` — schema, WAL SQLite, migrations, demo connection seed
+- `src/server/setup-token.ts` — first-run token generation/logging/validation
+- `src/server/rate-limit.ts` — SQLite-backed login/share failure limits
+- `src/server.ts` — response security headers wrapper
 - `src/server/auth.ts`, `sessions.ts` — setup, login, scrypt, session cookies, rate limiting
 - `src/server/crypto.ts` — password hashing, AES-GCM, master key resolution
 - `src/server/storage/` — `StorageDriver` interface, local and SMB implementations, error mapping
@@ -50,6 +53,9 @@ Docker: `docker compose up -d --build` for local access, or merge `docker-compos
 - Server functions are the API for the UI. Mutating ones call `assertSameOrigin()`, `requireUser()`, and return `{ ok, data | error }` via `asActionResult`.
 - Raw download/upload routes check the session cookie directly; uploads stream the request body into the driver.
 - Share grants use a separate `smb2go_sg_<shareId>` cookie backed by a hashed row in `share_grants`.
+- New installs require the first-run token printed in the logs (or `SMB2GO_SETUP_TOKEN`). `logSetupTokenIfNeeded` runs from `getDb()` while the users table is empty.
+- Password hashing is async scrypt (N=65536) with a two-slot concurrency queue. Old hashes are upgraded at login.
+- Login and share-unlock failures are stored in `rate_limits`; proxy headers are only trusted when `SMB2GO_TRUST_PROXY=1`.
 
 ## Data model
 
@@ -66,7 +72,8 @@ Docker: `docker compose up -d --build` for local access, or merge `docker-compos
 - **Docker runtime** does not copy `node_modules`: Nitro bundles the server, including `@marsaud/smb2`, into `.output`. Re-verify with `grep -rhoE 'from "[^./][^"]*"' .output/server` after adding dependencies; only Node built-ins should appear.
 - **npm is removed from the runtime image** to shrink it and clear npm's bundled transitive CVEs. Do not add runtime steps that call npm/npx.
 - **CI action pins:** Trivy uses `v0.36.0` and cosign uses `v4.1.4` because those projects do not publish moving major tags. Run `actionlint` after workflow edits.
-- **NPM:** `docker-compose.npm.yml` joins `SMB2GO_PROXY_NETWORK` (default `nginx-proxy-manager_default`). NPM must forward the original Host and set `X-Forwarded-Proto`; large uploads need `proxy_request_buffering off` and no body-size cap.
+- **NPM:** `docker-compose.npm.yml` joins `SMB2GO_PROXY_NETWORK` (default `nginx-proxy-manager_default`) and sets `SMB2GO_TRUST_PROXY=1`. NPM must forward the original Host and set `X-Forwarded-Proto`; large uploads need `proxy_request_buffering off` and no body-size cap.
+- **Limited links** reject `?inline=1`; the public page shows a download-only panel. Do not re-enable inline previews for limited shares without changing the counting model.
 
 ## Testing
 

@@ -17,6 +17,9 @@ services:
       SMB2GO_QUIC_PROXY: "${SMB2GO_QUIC_PROXY:-}"
       SMB2GO_MAX_UPLOAD_MB: "${SMB2GO_MAX_UPLOAD_MB:-4096}"
       SMB2GO_SECURE_COOKIES: "${SMB2GO_SECURE_COOKIES:-0}"
+      SMB2GO_TRUST_PROXY: "${SMB2GO_TRUST_PROXY:-0}"
+      SMB2GO_SESSION_IDLE_DAYS: "${SMB2GO_SESSION_IDLE_DAYS:-7}"
+      SMB2GO_SETUP_TOKEN: "${SMB2GO_SETUP_TOKEN:-}"
     volumes:
       - smb2go-data:/data
       # Mount a host folder here if you also use the local driver:
