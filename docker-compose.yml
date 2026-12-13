@@ -1,0 +1,66 @@
+services:
+  app:
+    build: .
+    image: better-owncloud:latest
+    container_name: better-owncloud
+    restart: unless-stopped
+    ports:
+      - "${BOC_BIND:-127.0.0.1}:${BOC_PORT:-3000}:3000"
+    environment:
+      BOC_DATA_DIR: /data
+      BOC_DEMO: "${BOC_DEMO:-1}"
+      BOC_SECRET: "${BOC_SECRET:-}"
+      BOC_PUBLIC_URL: "${BOC_PUBLIC_URL:-}"
+      BOC_QUIC_PROXY: "${BOC_QUIC_PROXY:-}"
+      BOC_MAX_UPLOAD_MB: "${BOC_MAX_UPLOAD_MB:-4096}"
+      BOC_SECURE_COOKIES: "${BOC_SECURE_COOKIES:-0}"
+    volumes:
+      - boc-data:/data
+      # Mount a host folder here if you also use the local driver:
+      # - /srv/owncloud-files:/shares/files
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    networks:
+      - boc
+
+  # Optional TLS + HTTP/3 (QUIC) edge. Start it with:
+  #   docker compose --profile quic up -d --build
+  # Caddy gets a public certificate for BOC_DOMAIN, or a local one for localhost.
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["quic"]
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      BOC_DOMAIN: "${BOC_DOMAIN:-localhost}"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      app:
+        condition: service_healthy
+    networks:
+      - boc
+
+volumes:
+  boc-data:
+  caddy-data:
+  caddy-config:
+
+networks:
+  boc:
+    driver: bridge

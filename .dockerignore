@@ -1,0 +1,15 @@
+node_modules
+.output
+.nitro
+.tanstack
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+data
+*.log
+coverage
+tests
+README.md
+AGENTS.md

@@ -1,0 +1,14 @@
+# Caddy terminates TLS and HTTP/3 (QUIC) for the gateway.
+#
+# - For a public domain: set BOC_DOMAIN=files.example.com and point DNS here.
+#   Caddy obtains and renews a public certificate automatically.
+# - For localhost: BOC_DOMAIN=localhost (the default). Caddy uses its local CA;
+#   browsers will warn until you trust the generated root certificate.
+#
+# HTTP/3 is enabled automatically on every TLS site. Browsers upgrade to QUIC
+# on a later request once they see the Alt-Svc header.
+
+{$BOC_DOMAIN:localhost} {
+	encode zstd gzip
+	reverse_proxy app:3000
+}

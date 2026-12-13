@@ -1,0 +1,217 @@
+import { mkdirSync } from "node:fs";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { getDataDir, isDemoEnabled } from "./config";
+
+export interface UserRow {
+	id: string;
+	email: string;
+	name: string;
+	password_hash: string;
+	role: "admin" | "member";
+	created_at: string;
+	last_login_at: string | null;
+}
+
+export interface SessionRow {
+	id: string;
+	user_id: string;
+	token_hash: string;
+	created_at: string;
+	expires_at: string;
+	ip: string | null;
+	user_agent: string | null;
+}
+
+export interface ConnectionRow {
+	id: string;
+	name: string;
+	driver: "smb" | "local";
+	host: string | null;
+	port: number | null;
+	share: string | null;
+	base_path: string;
+	domain: string | null;
+	username: string | null;
+	password_enc: string | null;
+	root_path: string | null;
+	enabled: number;
+	last_status: "online" | "offline" | "unknown";
+	last_checked_at: string | null;
+	last_error: string | null;
+	created_at: string;
+	created_by: string | null;
+}
+
+export interface ShareRow {
+	id: string;
+	token: string;
+	connection_id: string;
+	path: string;
+	name: string;
+	kind: "file" | "dir";
+	created_by: string | null;
+	password_hash: string | null;
+	expires_at: string | null;
+	max_downloads: number | null;
+	download_count: number;
+	revoked_at: string | null;
+	created_at: string;
+}
+
+export interface ShareGrantRow {
+	id: string;
+	share_id: string;
+	token_hash: string;
+	expires_at: string;
+	created_at: string;
+}
+
+export interface ActivityRow {
+	id: string;
+	user_id: string | null;
+	action: string;
+	detail: string | null;
+	connection_id: string | null;
+	path: string | null;
+	ip: string | null;
+	created_at: string;
+}
+
+const globalForDb = globalThis as unknown as {
+	__bocDb?: DatabaseSync;
+	__bocDbDir?: string;
+};
+
+function schema(): string {
+	return `
+    PRAGMA journal_mode = WAL;
+    PRAGMA foreign_keys = ON;
+    PRAGMA busy_timeout = 5000;
+
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      email TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL DEFAULT '',
+      password_hash TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'admin',
+      created_at TEXT NOT NULL,
+      last_login_at TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS sessions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      ip TEXT,
+      user_agent TEXT
+    );
+    CREATE INDEX IF NOT EXISTS sessions_user_idx ON sessions(user_id);
+    CREATE INDEX IF NOT EXISTS sessions_expiry_idx ON sessions(expires_at);
+
+    CREATE TABLE IF NOT EXISTS connections (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      driver TEXT NOT NULL DEFAULT 'smb',
+      host TEXT,
+      port INTEGER,
+      share TEXT,
+      base_path TEXT NOT NULL DEFAULT '',
+      domain TEXT,
+      username TEXT,
+      password_enc TEXT,
+      root_path TEXT,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      last_status TEXT NOT NULL DEFAULT 'unknown',
+      last_checked_at TEXT,
+      last_error TEXT,
+      created_at TEXT NOT NULL,
+      created_by TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS shares (
+      id TEXT PRIMARY KEY,
+      token TEXT NOT NULL UNIQUE,
+      connection_id TEXT NOT NULL REFERENCES connections(id) ON DELETE CASCADE,
+      path TEXT NOT NULL,
+      name TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+      password_hash TEXT,
+      expires_at TEXT,
+      max_downloads INTEGER,
+      download_count INTEGER NOT NULL DEFAULT 0,
+      revoked_at TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS shares_connection_idx ON shares(connection_id);
+    CREATE INDEX IF NOT EXISTS shares_token_idx ON shares(token);
+
+    CREATE TABLE IF NOT EXISTS share_grants (
+      id TEXT PRIMARY KEY,
+      share_id TEXT NOT NULL REFERENCES shares(id) ON DELETE CASCADE,
+      token_hash TEXT NOT NULL UNIQUE,
+      expires_at TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS share_grants_share_idx ON share_grants(share_id);
+
+    CREATE TABLE IF NOT EXISTS activity (
+      id TEXT PRIMARY KEY,
+      user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+      action TEXT NOT NULL,
+      detail TEXT,
+      connection_id TEXT,
+      path TEXT,
+      ip TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS activity_created_idx ON activity(created_at);
+    CREATE INDEX IF NOT EXISTS activity_connection_idx ON activity(connection_id);
+  `;
+}
+
+export function getDb(): DatabaseSync {
+	const dataDir = getDataDir();
+	if (globalForDb.__bocDb && globalForDb.__bocDbDir === dataDir) {
+		return globalForDb.__bocDb;
+	}
+
+	mkdirSync(dataDir, { recursive: true });
+	const db = new DatabaseSync(path.join(dataDir, "better_owncloud.db"));
+	db.exec(schema());
+
+	const versionRow = db.prepare("PRAGMA user_version").get() as
+		| { user_version?: number }
+		| undefined;
+	if (Number(versionRow?.user_version ?? 0) < 1) {
+		db.exec("PRAGMA user_version = 1");
+	}
+
+	if (isDemoEnabled()) {
+		seedDemoConnection(db, dataDir);
+	}
+
+	globalForDb.__bocDb = db;
+	globalForDb.__bocDbDir = dataDir;
+	return db;
+}
+
+function seedDemoConnection(db: DatabaseSync, dataDir: string) {
+	const now = new Date().toISOString();
+	db.prepare(
+		`INSERT OR IGNORE INTO connections
+      (id, name, driver, base_path, root_path, enabled, last_status, last_checked_at, created_at)
+     VALUES (?, ?, 'local', '', ?, 1, 'online', ?, ?)`,
+	).run("demo", "Demo library", path.join(dataDir, "demo"), now, now);
+}
+
+export function nowIso(): string {
+	return new Date().toISOString();
+}
+
+export function boolFromDb(value: number | null | undefined): boolean {
+	return Number(value ?? 0) === 1;
+}
