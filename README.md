@@ -6,7 +6,7 @@ A small, self-hosted Docker gateway that gives your team an encrypted, browser-b
 
 ## What it does
 
-- **Browses real SMB2/3 shares.** Point it at a host, share, and service account. Folders, uploads, downloads, renames, and deletes happen on your existing file server.
+- **Browses real SMB2/3 shares.** NTLMv2 authentication, SMB3 signing, and server-required encryption. Point it at a host, share, and service account; folders, uploads, downloads, renames, and deletes happen on your existing file server.
 - **Adds a calm web workspace.** Per-folder search, list and grid views, drag-and-drop uploads, image/PDF/text previews, and a mobile layout.
 - **Creates auditable public links.** Password protection, expiry dates, download limits, and one-click revocation. Links can point at a file or a whole folder.
 - **Keeps the network path private.** The gateway runs inside your network and speaks SMB to the file server. Remote users only reach the gateway.
@@ -172,6 +172,7 @@ Caddy obtains a public certificate, enables HTTP/3 automatically, and upgrades b
 - **Container:** non-root user, read-only root filesystem, all Linux capabilities dropped, `no-new-privileges`, PID limit, and only `/data` writable.
 - **First-run setup:** a one-time token is generated and printed in the container logs. Without it, an exposed but uninitialized instance cannot be claimed by a stranger.
 - **Two-factor authentication:** optional TOTP (SHA-1, 6 digits, 30 seconds) with the secret encrypted at rest, replay protection, five-attempt login challenges, and ten hashed one-time recovery codes. Enabling or disabling it revokes other sessions.
+- **SMB transport:** NTLMv2 authentication, SMB 2.0.2–3.1.1, packet signing, and AES-GCM/CCM encryption when the server requires it.
 - **Accounts:** email + password, hashed with scrypt (N=65536, per-user salt, at most two concurrent derivations). Sessions are 30-day random tokens stored as SHA-256 hashes; they expire after 7 idle days, and cookies are `HttpOnly`, `SameSite=Lax`, and `Secure` when TLS is detected.
 - **Login throttling:** per-IP, per-IP/email, and global-per-email failure limits are stored in SQLite and survive restarts.
 - **SMB credentials:** AES-256-GCM at rest. The key comes from `SMB2GO_SECRET` or a generated `secret.key` on the data volume, and is only used while servicing a request.
@@ -225,8 +226,9 @@ tests/                 unit and driver tests
 ## Current limits
 
 - SMB2/3 only; no SMB1, NFS, WebDAV, or desktop sync client.
-- The JavaScript SMB client does not negotiate SMB encryption/signing; keep the gateway ↔ file-server hop on a trusted network or VLAN.
-- Uploads are streamed but not resumable. Folder downloads are one file at a time (no zip export).
+- SMB signing and server-required SMB3 encryption are negotiated. If the server does not require encryption, the gateway ↔ file-server hop may still be plaintext on the LAN; keep it on a trusted VLAN.
+- Uploads are staged in `/data/uploads` while they are sent to the SMB server, so the data volume needs temporary free space for the largest upload.
+- Uploads are streamed to a temporary file and are not resumable. Folder downloads are one file at a time (no zip export).
 - Public links are read-only and every download counts toward the limit, including downloads from a shared folder.
 - One administrator role. More roles, per-connection permissions, and an exportable audit log are natural next steps.
 - 2FA recovery codes are shown once; regenerate them from Settings if they are lost.
@@ -234,7 +236,7 @@ tests/                 unit and driver tests
 
 ## Roadmap
 
-1. **Replace the SMB client layer** with a maintained implementation (likely a Go `go-smb2` sidecar) and SMB signing/encryption options.
+1. **SMB policy controls** — opt-in required signing/encryption, SMB dialect pinning, and per-connection timeout tuning.
 2. **Multi-user access** — roles, per-connection grants, invitation flow, and audit retention.
 3. **Operations** — structured logs, request IDs, health details, metrics, and tested backup/restore.
 4. **Workspace UX** — multi-select, folder zip downloads, resumable uploads, rendered Markdown, and keyboard navigation.

@@ -24,8 +24,9 @@ Nginx Proxy Manager.
 - Keep `SMB2GO_SECRET` stable and back up `/data`.
 - Use a dedicated SMB service account with access only to the shares you
   intend to expose.
-- Keep the gateway ↔ SMB file-server hop on a trusted VLAN. The SMB client does
-  not negotiate SMB encryption/signing.
+- Keep the gateway ↔ SMB file-server hop on a trusted VLAN. SMB signing is
+  negotiated and SMB3 encryption is used when the server requires it; otherwise
+  LAN traffic may still be plaintext.
 - Complete first-run setup before exposing the instance. The setup token is
   printed in the logs; set `SMB2GO_SETUP_TOKEN` for automated installs.
 - Set `SMB2GO_TRUST_PROXY=1` only when the app is reachable exclusively through

@@ -50,9 +50,66 @@ interface RawSmbError {
 
 export function toStorageError(error: unknown): StorageError {
 	if (error instanceof StorageError) return error;
-	const raw = error as RawSmbError;
+	const raw = error as RawSmbError & { name?: string };
 	const code = String(raw?.code ?? "");
 	const message = String(raw?.message ?? "");
+	const name = String(raw?.name ?? "");
+
+	if (name === "SmbAuthError") {
+		return new StorageError(
+			"The server rejected these credentials. Check the username, domain, and password.",
+			"AUTH_FAILED",
+			502,
+		);
+	}
+	if (name === "SmbNotFoundError" || name === "SmbNotADirectoryError") {
+		return new StorageError(
+			"That share or path could not be found.",
+			"NOT_FOUND",
+			404,
+		);
+	}
+	if (name === "SmbAccessDeniedError") {
+		return new StorageError(
+			"The service account does not have permission for that action.",
+			"FORBIDDEN",
+			403,
+		);
+	}
+	if (name === "SmbAlreadyExistsError") {
+		return new StorageError(
+			"Something with that name already exists.",
+			"EXISTS",
+			409,
+		);
+	}
+	if (name === "SmbDirectoryNotEmptyError") {
+		return new StorageError("That folder is not empty.", "NOT_EMPTY", 409);
+	}
+	if (name === "SmbTimeoutError") {
+		return new StorageError("The SMB server timed out.", "TIMEOUT", 504);
+	}
+	if (name === "SmbConnectionError") {
+		return new StorageError(
+			"The storage host did not respond. Check routing and the firewall.",
+			"UNREACHABLE",
+			504,
+		);
+	}
+	if (name === "SmbIsADirectoryError") {
+		return new StorageError(
+			"That path is a folder, not a file.",
+			"IS_DIRECTORY",
+			400,
+		);
+	}
+	if (name === "SmbEncryptionRequiredError") {
+		return new StorageError(
+			"The SMB server requires encrypted connections, which this deployment could not negotiate.",
+			"ENCRYPTION_REQUIRED",
+			502,
+		);
+	}
 
 	if (code === "STATUS_LOGON_FAILURE" || code === "STATUS_ACCOUNT_DISABLED") {
 		return new StorageError(

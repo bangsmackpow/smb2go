@@ -1,6 +1,13 @@
-import type { Readable, Writable } from "node:stream";
+import { randomUUID } from "node:crypto";
+import { createWriteStream, mkdirSync } from "node:fs";
+import { rm } from "node:fs/promises";
+import path from "node:path";
+import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { joinPath, toSmbPath } from "../paths";
+import { createAuthProvider } from "@winlinux/auth";
+import { connect, type SMBSession, SmbNotFoundError } from "@winlinux/smb2";
+import { getDataDir } from "../config";
+import { joinPath } from "../paths";
 import {
 	type ReadResult,
 	type SmbConfig,
@@ -10,112 +17,58 @@ import {
 	toStorageError,
 } from "./types";
 
-interface SmbReaddirEntry {
-	name: string;
-	size?: number;
-	mtime: Date;
-	isDirectory(): boolean;
-}
-
-interface SmbStats {
-	size?: number;
-	mtime: Date;
-	isDirectory(): boolean;
-}
-
-interface SmbStream extends Readable {
-	fileSize?: number;
-}
-
-interface SmbClient {
-	readdir(path: string, options: { stats: true }): Promise<SmbReaddirEntry[]>;
-	stat(path: string): Promise<SmbStats>;
-	createReadStream(path: string): Promise<SmbStream>;
-	createWriteStream(path: string): Promise<Writable>;
-	mkdir(path: string): Promise<void>;
-	unlink(path: string): Promise<void>;
-	rmdir(path: string): Promise<void>;
-	rename(
-		from: string,
-		to: string,
-		options?: { replace: boolean },
-	): Promise<void>;
-	disconnect(): void;
-}
-
-type SmbConstructor = new (options: {
-	share: string;
-	domain: string;
-	username: string;
-	password: string;
-	port: number;
-	autoCloseTimeout: number;
-	packetConcurrency: number;
-}) => SmbClient;
-
-interface CachedClient {
-	client: SmbClient;
+interface CachedSession {
+	session: SMBSession;
 	signature: string;
 }
 
-const clients = new Map<string, CachedClient>();
+const sessions = new Map<string, CachedSession>();
+const READ_CHUNK_BYTES = 8 * 1024 * 1024;
 
 function signatureOf(config: SmbConfig): string {
 	return [
 		config.host,
 		config.port,
-		config.share,
 		config.domain,
 		config.username,
 		config.password,
 	].join("\u0000");
 }
 
-function sharePath(config: SmbConfig): string {
-	return `\\\\${config.host}\\${config.share}`;
-}
-
-async function createClient(config: SmbConfig): Promise<SmbClient> {
-	const module = (await import("@gv__/smb2")) as unknown as {
-		default: SmbConstructor;
-	};
-	return new module.default({
-		share: sharePath(config),
-		domain: config.domain,
-		username: config.username,
-		password: config.password,
+async function createSession(config: SmbConfig): Promise<SMBSession> {
+	return connect({
+		host: config.host,
 		port: config.port,
-		autoCloseTimeout: 120_000,
-		packetConcurrency: 12,
+		authProvider: createAuthProvider("ntlm"),
+		credentials: {
+			username: config.username,
+			password: config.password,
+			domain: config.domain || "",
+		},
+		signing: "auto",
+		connectTimeoutMs: 12_000,
+		requestTimeoutMs: 30_000,
 	});
 }
 
-async function clientFor(config: SmbConfig): Promise<SmbClient> {
+async function sessionFor(config: SmbConfig): Promise<SMBSession> {
 	const signature = signatureOf(config);
-	const cached = clients.get(config.connectionId);
-	if (cached && cached.signature === signature) return cached.client;
+	const cached = sessions.get(config.connectionId);
+	if (cached && cached.signature === signature) return cached.session;
 	if (cached) {
-		try {
-			cached.client.disconnect();
-		} catch {
-			// Ignore a failed cleanup.
-		}
-		clients.delete(config.connectionId);
+		await cached.session.close().catch(() => undefined);
+		sessions.delete(config.connectionId);
 	}
-	const client = await createClient(config);
-	clients.set(config.connectionId, { client, signature });
-	return client;
+	const session = await createSession(config);
+	sessions.set(config.connectionId, { session, signature });
+	return session;
 }
 
 export function evictSmbClient(connectionId: string) {
-	const cached = clients.get(connectionId);
+	const cached = sessions.get(connectionId);
 	if (!cached) return;
-	try {
-		cached.client.disconnect();
-	} catch {
-		// Ignore.
-	}
-	clients.delete(connectionId);
+	void cached.session.close().catch(() => undefined);
+	sessions.delete(connectionId);
 }
 
 function withTimeout<T>(
@@ -149,21 +102,21 @@ export class SmbDriver implements StorageDriver {
 	}
 
 	private remote(relative: string): string {
-		return toSmbPath(joinPath(this.config.basePath, relative));
+		return joinPath(this.config.basePath, relative);
 	}
 
 	private async run<T>(
-		operation: (client: SmbClient) => Promise<T>,
-		timeoutMs = 20_000,
+		operation: (session: SMBSession) => Promise<T>,
+		timeoutMs = 30_000,
 	): Promise<T> {
 		try {
-			const client = await withTimeout(
-				clientFor(this.config),
+			const session = await withTimeout(
+				sessionFor(this.config),
 				12_000,
 				"Connecting to the SMB server timed out.",
 			);
 			return await withTimeout(
-				operation(client),
+				operation(session),
 				timeoutMs,
 				"The SMB server timed out.",
 			);
@@ -174,98 +127,152 @@ export class SmbDriver implements StorageDriver {
 	}
 
 	list(relative: string): Promise<StorageEntry[]> {
-		return this.run(async (client) => {
-			const entries = await client.readdir(this.remote(relative), {
-				stats: true,
-			});
+		return this.run(async (session) => {
+			const entries = await session.list(
+				this.config.share,
+				this.remote(relative),
+			);
 			return entries
 				.filter((entry) => entry.name !== "." && entry.name !== "..")
 				.map((entry) => ({
 					name: entry.name,
-					type: entry.isDirectory() ? ("dir" as const) : ("file" as const),
-					size: entry.isDirectory() ? null : (entry.size ?? null),
-					modifiedAt: entry.mtime ? new Date(entry.mtime).toISOString() : null,
+					type: entry.isDirectory ? ("dir" as const) : ("file" as const),
+					size: entry.isDirectory ? null : Number(entry.sizeBytes),
+					modifiedAt: entry.mtime ? entry.mtime.toISOString() : null,
 				}));
 		});
 	}
 
 	stat(relative: string): Promise<StorageEntry> {
-		return this.run(async (client) => {
-			const stats = await client.stat(this.remote(relative));
+		return this.run(async (session) => {
+			const stats = await session.stat(
+				this.config.share,
+				this.remote(relative),
+			);
 			const name = relative ? relative.split("/").pop() : this.config.share;
 			return {
 				name: name ?? "share",
-				type: stats.isDirectory() ? ("dir" as const) : ("file" as const),
-				size: stats.isDirectory() ? null : (stats.size ?? null),
-				modifiedAt: stats.mtime ? new Date(stats.mtime).toISOString() : null,
+				type: stats.isDirectory ? ("dir" as const) : ("file" as const),
+				size: stats.isDirectory ? null : Number(stats.sizeBytes),
+				modifiedAt: stats.mtime ? stats.mtime.toISOString() : null,
 			};
 		});
 	}
 
 	read(relative: string): Promise<ReadResult> {
-		return this.run(async (client) => {
-			const path = this.remote(relative);
-			const stats = await client.stat(path);
-			if (stats.isDirectory()) {
+		return this.run(async (session) => {
+			const remote = this.remote(relative);
+			const stats = await session.stat(this.config.share, remote);
+			if (stats.isDirectory) {
 				throw new StorageError(
 					"Folders cannot be downloaded as a file.",
 					"IS_DIRECTORY",
 					400,
 				);
 			}
-			const stream = await client.createReadStream(path);
-			return {
-				stream,
-				size: stats.size ?? stream.fileSize ?? null,
-			};
+			const size = Number(stats.sizeBytes);
+			const share = this.config.share;
+			const connectionId = this.config.connectionId;
+
+			async function* chunks() {
+				let offset = 0;
+				try {
+					while (offset < size) {
+						const length = Math.min(READ_CHUNK_BYTES, size - offset);
+						const buffer = await withTimeout(
+							session.readRange(share, remote, offset, length),
+							30_000,
+							"The SMB server timed out while reading.",
+						);
+						if (buffer.length === 0) break;
+						offset += buffer.length;
+						yield buffer;
+					}
+				} catch (error) {
+					evictSmbClient(connectionId);
+					throw toStorageError(error);
+				}
+			}
+
+			return { stream: Readable.from(chunks()), size };
 		});
 	}
 
 	write(relative: string, stream: Readable): Promise<void> {
-		return this.run(async (client) => {
-			const writable = await client.createWriteStream(this.remote(relative));
-			await pipeline(stream, writable);
+		return this.run(async (session) => {
+			const tempDir = path.join(getDataDir(), "uploads");
+			mkdirSync(tempDir, { recursive: true });
+			const tempFile = path.join(tempDir, `.upload-${randomUUID()}.tmp`);
+			try {
+				await pipeline(stream, createWriteStream(tempFile, { mode: 0o600 }));
+				await session.upload(
+					tempFile,
+					this.config.share,
+					this.remote(relative),
+				);
+			} finally {
+				await rm(tempFile, { force: true }).catch(() => undefined);
+			}
 		}, 10 * 60_000);
 	}
 
 	mkdir(relative: string): Promise<void> {
-		return this.run((client) => client.mkdir(this.remote(relative)));
+		return this.run((session) =>
+			session.mkdir(this.config.share, this.remote(relative)),
+		);
 	}
 
 	async remove(relative: string, isDirectory: boolean): Promise<void> {
 		if (!isDirectory) {
-			await this.run((client) => client.unlink(this.remote(relative)));
+			await this.run((session) =>
+				session.deleteFile(this.config.share, this.remote(relative)),
+			);
 			return;
 		}
 		await this.removeDirectory(relative);
 	}
 
 	private async removeDirectory(relative: string): Promise<void> {
-		// SMB rmdir only removes empty folders, so walk the tree first.
-		const entries = await this.run(async (client) => {
-			return client.readdir(this.remote(relative), { stats: true });
-		});
+		const entries = await this.run((session) =>
+			session.list(this.config.share, this.remote(relative)),
+		);
 		for (const entry of entries) {
 			if (entry.name === "." || entry.name === "..") continue;
 			const child = relative ? `${relative}/${entry.name}` : entry.name;
-			if (entry.isDirectory()) {
+			if (entry.isDirectory) {
 				await this.removeDirectory(child);
 			} else {
-				await this.run((client) => client.unlink(this.remote(child)));
+				await this.run((session) =>
+					session.deleteFile(this.config.share, this.remote(child)),
+				);
 			}
 		}
-		await this.run((client) => client.rmdir(this.remote(relative)));
-	}
-
-	rename(from: string, to: string): Promise<void> {
-		return this.run((client) =>
-			client.rename(this.remote(from), this.remote(to), { replace: false }),
+		await this.run((session) =>
+			session.deleteDirectory(this.config.share, this.remote(relative)),
 		);
 	}
 
+	rename(from: string, to: string): Promise<void> {
+		return this.run(async (session) => {
+			const target = this.remote(to);
+			try {
+				await session.stat(this.config.share, target);
+				throw new StorageError(
+					"Something with that name already exists.",
+					"EXISTS",
+					409,
+				);
+			} catch (error) {
+				if (error instanceof StorageError) throw error;
+				if (!(error instanceof SmbNotFoundError)) throw error;
+			}
+			await session.rename(this.config.share, this.remote(from), target);
+		});
+	}
+
 	test(): Promise<void> {
-		return this.run(async (client) => {
-			await client.readdir(this.remote(""), { stats: true });
-		}, 12_000);
+		return this.run(async (session) => {
+			await session.list(this.config.share, this.remote(""));
+		}, 15_000);
 	}
 }

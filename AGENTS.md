@@ -13,7 +13,7 @@ The "SMB over QUIC" framing in the brief is satisfied as **encrypted remote acce
 - TanStack Start 1.170 + React 19, Vite 8, Nitro 3 (`node .output/server/index.mjs`)
 - Tailwind CSS v4 with `@theme` tokens in `src/styles.css`
 - `node:sqlite` (Node 22+, experimental warning at boot)
-- `@marsaud/smb2` for SMB2/3; a local filesystem driver for the demo library
+- `@winlinux/smb2` + `@winlinux/auth` for SMB 2–3.1.1 with NTLMv2, signing and server-required encryption; a local filesystem driver for the demo library
 - scrypt password hashing, AES-256-GCM secret encryption from `node:crypto`
 - Biome for lint/format, `tsx --test` for unit tests
 
@@ -71,9 +71,9 @@ Docker: `docker compose up -d --build` for local access, or merge `docker-compos
 - **PDF previews are invisible in headless Chromium** because the PDF viewer is not installed. The file itself is valid; do not "fix" it by changing the iframe.
 - **SSR hydration:** never read `window` during render for URLs or dates. Share links render relative paths and are made absolute in event handlers.
 - **`SMB2GO_SECRET` rotation** invalidates stored SMB credentials by design.
-- **SMB client:** `@marsaud/smb2` is callback-based, has no real timeouts, and is wrapped with `Promise.race` timeouts. Any failure evicts the client cache so the next request reconnects. Its `stat` does expose `size` even though the `.d.ts` omits it (cast in `smb.ts`).
+- **SMB client:** `@winlinux/smb2` is promise-based with connect/request timeouts. Uploads are staged in `/data/uploads` and sent with `session.upload`; downloads stream through 8 MiB `readRange` calls. Any failure evicts the cached session. Do not go back to `@marsaud/smb2`: it uses NTLMv1 and OpenSSL-3-disabled MD4/DES.
 - **Path safety:** all paths cross `src/server/paths.ts`; local driver also does `realpath` checks to block symlink escapes.
-- **Docker runtime** does not copy `node_modules`: Nitro bundles the server, including `@marsaud/smb2`, into `.output`. Re-verify with `grep -rhoE 'from "[^./][^"]*"' .output/server` after adding dependencies; only Node built-ins should appear.
+- **Docker runtime** does not copy `node_modules`: Nitro bundles the server, including the SMB client, into `.output`. Re-verify with `grep -rhoE 'from "[^./][^"]*"' .output/server` after adding dependencies; only Node built-ins should appear.
 - **npm is removed from the runtime image** to shrink it and clear npm's bundled transitive CVEs. Do not add runtime steps that call npm/npx.
 - **CI action pins:** Trivy uses `v0.36.0` and cosign uses `v4.1.4` because those projects do not publish moving major tags. Run `actionlint` after workflow edits.
 - **NPM:** `docker-compose.npm.yml` joins `SMB2GO_PROXY_NETWORK` (default `nginx-proxy-manager_default`) and sets `SMB2GO_TRUST_PROXY=1`. NPM must forward the original Host and set `X-Forwarded-Proto`; large uploads need `proxy_request_buffering off` and no body-size cap.
