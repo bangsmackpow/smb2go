@@ -76,7 +76,7 @@ function sharePath(config: SmbConfig): string {
 }
 
 async function createClient(config: SmbConfig): Promise<SmbClient> {
-	const module = (await import("@marsaud/smb2")) as unknown as {
+	const module = (await import("@gv__/smb2")) as unknown as {
 		default: SmbConstructor;
 	};
 	return new module.default({
