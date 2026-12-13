@@ -27,6 +27,13 @@ RUN mkdir -p /data && chown 1000:1000 /data
 COPY --from=build --chown=1000:1000 /app/.output ./.output
 COPY --from=build --chown=1000:1000 /app/package.json ./package.json
 
+# The runtime only needs the node binary. Removing npm/corepack cuts size and
+# removes their bundled dependency trees from the attack surface.
+RUN rm -rf /usr/local/lib/node_modules/npm \
+           /usr/local/lib/node_modules/corepack \
+           /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+           /usr/local/bin/yarn /usr/local/bin/pnpm
+
 USER 1000:1000
 
 VOLUME ["/data"]
