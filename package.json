@@ -27,7 +27,7 @@
     "@winlinux/smb2": "1.1.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "lucide-react": "^1.91.0",
+    "lucide-react": "^1.94.0",
     "nitro": "3.0.260610-beta",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
@@ -37,14 +37,14 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.4.5",
+    "@biomejs/biome": "2.6.11",
     "@types/node": "^22.10.2",
-    "@types/react": "^19.2.0",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^6.0.1",
     "tsx": "^4.23.16",
     "typescript": "^6.0.2",
-    "vite": "^8.0.0"
+    "vite": "^8.4.4"
   },
   "pnpm": {
     "onlyBuiltDependencies": [
